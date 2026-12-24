@@ -97,7 +97,14 @@ export default function FormatParser() {
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-2">
             <div className="font-semibold">Template Laporan ({sub.name})</div>
             <p className="text-xs text-slate-500">Format teks yang ditempel petugas (WhatsApp/dll). Gunakan pola <code className="text-slate-300">LABEL:</code> atau <code className="text-slate-300">*LABEL:*</code>.</p>
-            <textarea value={sub.format?.template||''} onChange={e=>setSub({...sub, format:{...(sub.format||{fields:[]}), template:e.target.value}})} rows={18} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2.5 text-sm font-mono focus:border-blue-500 focus:outline-none" />
+            <textarea value={sub.format?.template||''} onChange={e=>setSub({...sub, format:{...(sub.format||{fields:[]}), template:e.target.value}})} rows={10} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2.5 text-sm font-mono focus:border-blue-500 focus:outline-none" />
+            <label className="block text-xs font-semibold text-slate-500">Header WhatsApp
+              <textarea value={sub.format?.whatsappHeader||''} onChange={e=>setSub({...sub, format:{...(sub.format||{fields:[]}), whatsappHeader:e.target.value}})} rows={2} placeholder="Contoh: Yth. pimpinan, berikut laporan {lokasi}" className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-2 text-xs" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-500">Footer WhatsApp
+              <textarea value={sub.format?.whatsappFooter||''} onChange={e=>setSub({...sub, format:{...(sub.format||{fields:[]}), whatsappFooter:e.target.value}})} rows={2} placeholder="Contoh: Demikian laporan ini disampaikan." className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-2 text-xs" />
+            </label>
+            <p className="text-[11px] text-slate-500">Gunakan placeholder <code>{'{lokasi}'}</code>, <code>{'{tanggal}'}</code>, dan key field lainnya.</p>
           </div>
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-3">
             <div className="flex items-center justify-between"><div className="font-semibold">Field Parser ({sub.format?.fields?.length||0})</div><button onClick={addField} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold"><Plus className="w-3.5 h-3.5"/>Field</button></div>
@@ -110,7 +117,8 @@ export default function FormatParser() {
                   </div>
                   <input value={(f.aliases||[]).join(', ')} onChange={e=>setField(i,{aliases:e.target.value.split(',').map(s=>s.trim()).filter(Boolean)})} placeholder="Alias/label cocok, pisahkan koma" className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-2 text-xs" />
                   <div className="flex items-center gap-3 text-xs"><Switch size="sm" checked={!!f.required} onChange={v=>setField(i,{required:v})} label={<span className="text-xs">Wajib</span>} />
-                    <div className="w-[130px]"><Dropdown value={f.type||'text'} onChange={v=>setField(i,{type:v as any})} options={[{value:'text',label:'text'},{value:'time',label:'time'},{value:'number',label:'number'},{value:'multiline',label:'multiline'}]} /></div>
+                    <div className="w-[150px]"><Dropdown value={f.type||'text'} onChange={v=>setField(i,{type:v as any})} options={[{value:'text',label:'Teks'},{value:'date',label:'Tanggal'},{value:'time',label:'Jam'},{value:'number',label:'Angka'},{value:'multiline',label:'Rincian panjang'},{value:'location',label:'Lokasi'},{value:'photo',label:'Foto'},{value:'file',label:'File'}]} /></div>
+                    <input value={f.placeholder||''} onChange={e=>setField(i,{placeholder:e.target.value})} placeholder="Petunjuk pengisian" className="flex-1 min-w-[150px] rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-2 text-xs" />
                     <button onClick={()=>delField(i)} className="ml-auto text-rose-400 hover:text-rose-300 p-1"><Trash2 className="w-4 h-4"/></button>
                   </div>
                 </div>

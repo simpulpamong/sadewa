@@ -5,7 +5,7 @@ import FormatParser from './FormatParser';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { ImagePicker } from '@/components/ImagePicker';
-import { resolveKategoriImage } from '@/lib/image';
+import { getKategoriIcon } from '@/components/KategoriIcons';
 import { getCategoryLogoSrc, isDamkarCategory } from '@/lib/categoryLogo';
 import { Modal, Switch, useDialog } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -335,29 +335,12 @@ export default function Kategori() {
                     <div className="px-12 py-4 text-sm text-slate-500">Belum ada subkategori.</div>
                   )}
                   {children.map(sub => {
-                    const subImg = resolveKategoriImage(sub.image);
+                    const Icon = getKategoriIcon(sub.image);
                     return (
                       <div key={sub.id} className="px-6 sm:px-12 py-3 flex items-center gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/20 transition">
-                        {/* Thumbnail foto subkategori */}
-                        {subImg ? (
-                          <img
-                            src={subImg}
-                            alt={`Foto ${sub.name}`}
-                            className="w-11 h-11 rounded-xl object-cover border-2 border-blue-200 dark:border-blue-500/30 bg-slate-100 dark:bg-slate-800 shrink-0 shadow-sm"
-                            onError={e => {
-                              e.currentTarget.style.display = 'none';
-                              (e.currentTarget.nextElementSibling as HTMLElement | null)?.style.removeProperty('display');
-                            }}
-                          />
-                        ) : null}
-                        <span
-                          className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 items-center justify-center shrink-0 text-slate-400"
-                          style={{ display: subImg ? 'none' : 'flex' }}
-                          title="Belum ada foto subkategori"
-                          aria-hidden="true"
-                        >
-                          <ImageIcon className="w-4 h-4" />
-                        </span>
+                        <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow-sm" title={Icon ? `Ikon ${sub.name}` : 'Belum ada ikon'}>
+                          {Icon ? <Icon size={44} aria-label={`Ikon ${sub.name}`} /> : <div className="w-full h-full rounded-xl bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-slate-400"><ImageIcon className="w-4 h-4" /></div>}
+                        </div>
 
                         <div className="flex-1 min-w-0">
                           <div className="font-medium text-sm flex items-center gap-2 flex-wrap">
@@ -445,14 +428,9 @@ export default function Kategori() {
               <ImagePicker label="Foto Subkategori (1–10)" value={editSub.image || ''} onChange={v => setEditSub({ ...editSub, image: v })} />
               {editSub.image ? (
                 <div className="flex items-center gap-3 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 px-3 py-2">
-                  <img
-                    src={resolveKategoriImage(editSub.image) || ''}
-                    alt=""
-                    className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0"
-                    onError={e => { e.currentTarget.style.opacity = '0.3'; }}
-                  />
+                  {(() => { const Icon = getKategoriIcon(editSub.image); return Icon ? <Icon size={48} aria-label="Ikon terpilih" /> : <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400"><ImageIcon className="w-4 h-4" /></div>; })()}
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-blue-700 dark:text-blue-300">Foto terpilih: {editSub.image}</div>
+                    <div className="text-sm font-semibold text-blue-700 dark:text-blue-300">Ikon terpilih: {editSub.image}</div>
                     <div className="text-xs text-slate-500">Akan tampil di SADEWA app & daftar admin.</div>
                   </div>
                 </div>

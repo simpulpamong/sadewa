@@ -2,10 +2,28 @@
  * Dynamic report parser (ported for SADEWA Admin input) — config-driven.
  */
 export interface DynamicFormatField {
-  key: string; label: string; aliases?: string[]; required?: boolean; type?: 'text'|'time'|'number'|'multiline';
+  key: string; label: string; aliases?: string[]; required?: boolean;
+  type?: 'text'|'time'|'date'|'number'|'multiline'|'location'|'photo'|'file';
+  placeholder?: string; options?: string[];
+}
+
+/** Builds the canonical WhatsApp/report text from the same fields shown in the form. */
+export function buildDynamicText(fields: DynamicFormatField[], values: Record<string, unknown>, template?: string, header = '', footer = ''): string {
+  const body = fields
+    .map((field) => {
+      const value = String(values[field.key] ?? '').trim();
+      return value ? `*${field.label}:* ${value}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+  if (!body) return String(template || '').trim();
+  const replace = (source: string) => String(source || '').replace(/\{([\w-]+)\}/g, (_match, key: string) => String(values[key] ?? ''));
+  const prefix = replace(header) || String(template || '').split(/\n(?=[A-ZÀ-ÿ][^\n]{1,80}:)/i)[0].trim();
+  const suffix = replace(footer);
+  return [prefix, body, suffix].filter(Boolean).join('\n\n');
 }
 export interface DynamicFormatConfig {
-  template?: string; fields: DynamicFormatField[]; stopLabels?: string[]; version?: number;
+  template?: string; fields: DynamicFormatField[]; stopLabels?: string[]; whatsappHeader?: string; whatsappFooter?: string; version?: number;
 }
 
 const MARK_OPEN = '\u0001'; const MARK_CLOSE = '\u0002';

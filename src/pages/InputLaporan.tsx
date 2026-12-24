@@ -15,7 +15,7 @@ import { processPhoto, autoWatermarkLogo, composeManualAddress } from '@/feature
 import { extractOcrCoordinates, releaseOcrWorker } from '@/features/input/lib/ocr';
 import { formatSizeKB, stampCompact } from '@/features/input/lib/format';
 import type { ExifData, GeoAddress, GpsPoint } from '@/features/input/lib/types';
-import { parseDynamic, extractFieldsFromTemplate, type DynamicFormatField, type DynamicFormatConfig } from '@/features/input/lib/dynamicParse';
+import { parseDynamic, extractFieldsFromTemplate, buildDynamicText, type DynamicFormatField, type DynamicFormatConfig } from '@/features/input/lib/dynamicParse';
 import { MAX_PHOTOS, MAX_PHOTO_KB, APP_KABUPATEN, APP_PROVINSI, APP_NEGARA } from '@/features/input/lib/constants';
 
 type LocalPhoto = {
@@ -102,6 +102,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
   const [text, setText] = useState('');
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [wmCam, setWmCam] = useState(true);
   const [wmGal, setWmGal] = useState(false);
@@ -162,6 +163,17 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const format: DynamicFormatConfig | null = (sub as any)?.format || null;
   const scope = String(sub?.slug || sub?.id || '');
   const fields = useMemo(() => buildEffectiveFields(template, format, scope), [template, format, scope]);
+  useEffect(() => {
+    setFieldValues((previous) => {
+      const next: Record<string, string> = {};
+      for (const field of fields) next[field.key] = previous[field.key] || '';
+      return next;
+    });
+  }, [subId, fields]);
+  useEffect(() => {
+    const generated = buildDynamicText(fields, fieldValues, template, format?.whatsappHeader, format?.whatsappFooter);
+    setText(generated);
+  }, [fields, fieldValues, template]);
 
   const checklist = useMemo(() => {
     if (!text.trim() || !fields.length) return fields.map(f => ({ field: f, filled: false, value: '' }));
@@ -508,9 +520,28 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
               {template && <button type="button" onClick={copyTemplate} className="text-xs font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 inline-flex items-center gap-1"><Copy className="w-3.5 h-3.5"/>{copied ? 'Tersalin' : 'Salin template'}</button>}
             </div>
           </div>
-          <textarea value={text} onChange={e => setText(e.target.value)} disabled={busy} placeholder="Tempel teks laporan (format WhatsApp) sesuai subkategori..." rows={12}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none custom-scrollbar" />
-          <div className="text-xs text-slate-500">{text.trim().length.toLocaleString('id-ID')} karakter {text.trim() ? <button type="button" onClick={() => setText('')} className="ml-2 text-slate-400 hover:text-slate-600">Bersihkan teks</button> : null}</div>
+          {fields.length ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {fields.map((field) => {
+                const value = fieldValues[field.key] || '';
+                const setValue = (next: string) => setFieldValues((current) => ({ ...current, [field.key]: next }));
+                const common = { value, disabled: busy, required: !!field.required, placeholder: field.placeholder || `Isi ${field.label.toLowerCase()}...`, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setValue(e.target.value), className: 'mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none' };
+                return (
+                  <label key={field.key} className={cn('block text-xs font-semibold text-slate-600 dark:text-slate-300', field.type === 'multiline' && 'sm:col-span-2')}>
+                    <span>{field.label}{field.required ? <b className="ml-1 text-rose-500">*</b> : null}</span>
+                    {field.options?.length ? <select {...common}>{field.options.map(option => <option key={option} value={option}>{option}</option>)}</select>
+                      : field.type === 'multiline' ? <textarea {...common} rows={4} />
+                      : <input {...common} type={field.type === 'time' ? 'time' : field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text'} />}
+                  </label>
+                );
+              })}
+            </div>
+          ) : <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-sm text-slate-500">Format subkategori belum memiliki field. Atur field di menu Format &amp; Parser.</div>}
+          <details className="rounded-xl border border-slate-200 dark:border-slate-700">
+            <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-500">Lihat teks WhatsApp hasil format</summary>
+            <textarea value={text} readOnly rows={6} className="w-full border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-3 py-2.5 text-sm focus:outline-none custom-scrollbar" />
+          </details>
+          <div className="text-xs text-slate-500">{text.trim().length.toLocaleString('id-ID')} karakter · teks dibuat otomatis dari form di atas.</div>
 
           {fields.length > 0 && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 p-3">

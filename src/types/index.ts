@@ -49,8 +49,10 @@ export interface FormatField {
   /** Aliases/label patterns to match in pasted text (one per line or comma) */
   aliases: string[];
   required?: boolean;
-  /** hint: text, time, number, multiline */
-  type?: 'text' | 'time' | 'number' | 'multiline';
+  /** Input control used in the structured report form. */
+  type?: 'text' | 'time' | 'date' | 'number' | 'multiline' | 'location' | 'photo' | 'file';
+  placeholder?: string;
+  options?: string[];
 }
 
 export interface FormatConfig {
@@ -60,6 +62,9 @@ export interface FormatConfig {
   fields: FormatField[];
   /** Section/stop labels */
   stopLabels?: string[];
+  /** Optional WhatsApp wrapper text; supports {fieldKey} placeholders. */
+  whatsappHeader?: string;
+  whatsappFooter?: string;
   version?: number;
 }
 
