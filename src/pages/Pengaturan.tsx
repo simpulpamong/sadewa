@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Users, Link2, Loader2, XCircle, Pencil } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Modal, Switch, useDialog } from '@/components/ui';
@@ -28,7 +29,15 @@ export default function Pengaturan() {
   const { user, token, isSuper, refresh } = useAuth();
   const dialog = useDialog();
   const pwa = useInstallPrompt();
-  const [tab, setTab] = useState<Tab>('profil');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tabFromUrl = (() => {
+    const t = new URLSearchParams(location.search).get('tab');
+    if (t === 'cetak' || t === 'pengguna' || t === 'tentang' || t === 'profil') return t as Tab;
+    return 'profil' as Tab;
+  })();
+  const [tab, setTab] = useState<Tab>(tabFromUrl);
+  useEffect(() => { setTab(tabFromUrl); }, [tabFromUrl]);
   const [displayName, setDisplayName] = useState((user as any)?.displayName || '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ok:boolean;text:string}|null>(null);
@@ -199,7 +208,7 @@ export default function Pengaturan() {
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {tabs.map((t, idx)=>{ const I=t.icon; const on=tab===t.id; const lastOdd = idx === tabs.length - 1 && tabs.length % 2 === 1; return (
-          <button key={t.id} onClick={()=>setTab(t.id)} className={cn('inline-flex w-full sm:w-auto items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-[13px] sm:text-sm font-semibold border transition-all text-center', lastOdd && 'col-span-2 sm:col-span-1', on?'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-600/20':'bg-white dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60')}>
+          <button key={t.id} onClick={()=>{ setTab(t.id); navigate(`/pengaturan?tab=${t.id}`, { replace: true }); }} className={cn('inline-flex w-full sm:w-auto items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-[13px] sm:text-sm font-semibold border transition-all text-center', lastOdd && 'col-span-2 sm:col-span-1', on?'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-600/20':'bg-white dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60')}>
             <I className="w-4 h-4 shrink-0"/><span className="truncate">{t.label}</span>
           </button>
         );})}
