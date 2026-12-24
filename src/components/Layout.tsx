@@ -70,7 +70,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="bg-[var(--app-canvas)] text-[var(--app-fg)] font-sans h-[100dvh] w-full flex transition-colors duration-200 overflow-hidden relative">
+    <div className="bg-[var(--shell-frame)] text-[var(--app-fg)] font-sans h-[100dvh] w-full flex transition-colors duration-300 overflow-hidden relative lg:p-3 lg:pl-0">
       <Sidebar
         user={user}
         expanded={expanded}
@@ -94,8 +94,9 @@ export default function Layout() {
 
       <div
         className={[
-          'flex-1 flex flex-col min-w-0 h-[100dvh] relative overflow-hidden bg-[var(--app-canvas)]',
-          'transition-all duration-200',
+          'flex-1 flex flex-col min-w-0 h-[100dvh] lg:h-auto relative overflow-hidden bg-[var(--app-canvas)]',
+          'lg:rounded-[22px] lg:border lg:border-white/10 lg:shadow-[0_18px_44px_-20px_rgba(3,55,102,0.28)]',
+          'transition-all duration-300',
           mobile ? 'pointer-events-none lg:pointer-events-auto' : '',
         ].join(' ')}
       >
