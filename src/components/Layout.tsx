@@ -70,7 +70,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="bg-[var(--shell-frame)] text-[var(--app-fg)] font-sans h-[100dvh] w-full flex transition-colors duration-300 overflow-hidden relative lg:p-3 lg:pl-0">
+    <div className="bg-[var(--app-canvas)] text-[var(--app-fg)] font-sans h-[100dvh] w-full flex transition-colors duration-200 overflow-hidden relative">
       <Sidebar
         user={user}
         expanded={expanded}
@@ -86,7 +86,7 @@ export default function Layout() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px] z-50 lg:hidden"
+            className="fixed inset-0 bg-slate-900/45 z-50 lg:hidden"
             onClick={() => setMobile(false)}
           />
         )}
@@ -94,10 +94,9 @@ export default function Layout() {
 
       <div
         className={[
-          'flex-1 flex flex-col min-w-0 h-[100dvh] lg:h-auto relative overflow-hidden bg-[var(--app-canvas)]',
-          'lg:rounded-[22px] lg:border lg:border-white/10 lg:shadow-[0_18px_44px_-20px_rgba(3,55,102,0.28)]',
-          'transition-all duration-300',
-          mobile ? 'blur-sm pointer-events-none lg:blur-none lg:pointer-events-auto' : '',
+          'flex-1 flex flex-col min-w-0 h-[100dvh] relative overflow-hidden bg-[var(--app-canvas)]',
+          'transition-all duration-200',
+          mobile ? 'pointer-events-none lg:pointer-events-auto' : '',
         ].join(' ')}
       >
         <Topbar
@@ -109,8 +108,8 @@ export default function Layout() {
           onLogout={doLogout}
         />
 
-        <main className="app-mobile-main flex-1 min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 sm:p-5 lg:p-7 xl:p-8">
-          <div className="mx-auto max-w-[1500px] w-full min-w-0">
+        <main className="app-mobile-main flex-1 min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-4 sm:p-5 lg:p-6">
+          <div className="mx-auto max-w-[1600px] w-full min-w-0">
             <Suspense
               fallback={
                 <div className="flex items-center justify-center py-24 text-[var(--app-muted-fg)] text-sm">

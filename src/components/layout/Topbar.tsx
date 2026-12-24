@@ -23,7 +23,7 @@ export function Topbar({
   const navigate = useNavigate();
 
   return (
-    <header className="app-mobile-header flex shrink-0 items-center justify-between gap-2 border-b border-[var(--app-border)]/70 bg-[var(--app-canvas)] px-3 py-2.5 transition-colors duration-300 sm:gap-3 sm:px-4 lg:py-3 lg:pl-6 lg:pr-5 z-20">
+    <header className="app-mobile-header flex shrink-0 items-center justify-between gap-2 border-b border-[var(--app-border)] bg-white dark:bg-[#101c2d] px-3 py-2.5 sm:gap-3 sm:px-4 lg:px-6 lg:py-3 z-20">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"
@@ -59,7 +59,7 @@ export function Topbar({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-muted-fg)] transition-colors hover:bg-[var(--app-accent)] hover:text-[var(--app-primary)] active:scale-95 shadow-sm"
+          className="grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-muted-fg)] transition-colors hover:bg-[var(--app-accent)] hover:text-[var(--app-primary)] active:scale-95"
           aria-label={dark ? 'Mode terang' : 'Mode gelap'}
           title={dark ? 'Mode terang' : 'Mode gelap'}
         >
