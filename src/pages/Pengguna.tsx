@@ -152,7 +152,7 @@ export default function Pengguna({ embedded = false }: { embedded?: boolean }) {
       {err && <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-400 px-4 py-3 text-sm">{err}</div>}
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] overflow-hidden shadow-sm">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ws-hd">
           <div>
             <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
               <UserCog className="w-4 h-4 text-blue-500" />

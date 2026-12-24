@@ -87,7 +87,7 @@ export default function Beranda() {
 
       <div className="grid xl:grid-cols-3 gap-4 sm:gap-5">
         <div className="xl:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-100">Tren 7 Hari</div>
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-100 ws-hd">Tren 7 Hari</div>
           <div className="p-3 sm:p-5 h-[220px] sm:h-[250px]">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={trend7} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
@@ -102,7 +102,7 @@ export default function Beranda() {
           </div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-100">Perbandingan Periode</div>
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-100 ws-hd">Perbandingan Periode</div>
           <div className="p-3 sm:p-4 h-[220px] sm:h-[250px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={period} margin={{ top: 8, right: 8, left: -12, bottom: 0 }} barCategoryGap="30%">
@@ -121,7 +121,7 @@ export default function Beranda() {
 
       <div className="grid xl:grid-cols-3 gap-4 sm:gap-5">
         <div className="xl:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 ws-hd">
             <div className="font-bold text-slate-800 dark:text-slate-100">Laporan per Kategori</div>
             <button onClick={()=>nav('/rekap')} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 shrink-0">Rekap <ArrowRight className="w-3.5 h-3.5"/></button>
           </div>
@@ -144,7 +144,7 @@ export default function Beranda() {
           </div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 ws-hd">
             <div className="font-bold text-slate-800 dark:text-slate-100">Distribusi Subkategori</div>
           </div>
           <div className="p-3 sm:p-4">
@@ -168,7 +168,7 @@ export default function Beranda() {
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 ws-hd">
           <div className="font-bold text-slate-800 dark:text-slate-100">Laporan Terbaru</div>
           <button onClick={()=>nav('/rekap')} className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 shrink-0">Lihat semua <ArrowRight className="w-3.5 h-3.5"/></button>
         </div>

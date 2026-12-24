@@ -140,7 +140,7 @@ export default function Drive() {
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] overflow-hidden">
         {/* toolbar */}
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3 ws-hd">
           <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-sm font-semibold">
             <button onClick={()=>setTrashed(false)} className={cn('px-4 py-2 inline-flex items-center gap-2', !trashed?'bg-blue-600 text-white':'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800')}><FolderOpen className="w-4 h-4"/>Root Proyek</button>
             <button onClick={()=>setTrashed(true)} className={cn('px-4 py-2 inline-flex items-center gap-2 border-l border-slate-200 dark:border-slate-700', trashed?'bg-amber-600 text-white':'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800')}><Trash2 className="w-4 h-4"/>Sampah (Trash)</button>

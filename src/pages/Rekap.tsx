@@ -176,7 +176,7 @@ export default function Rekap() {
       {err && <div className="rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-3 text-sm">{err}</div>}
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-900/30">
+        <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-900/30 ws-hd">
           <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><TableProperties className="w-3.5 h-3.5"/>Tabel Rekap {selectedSub ? `— ${selectedSub.name}` : '(semua / format umum)'} · kolom mengikuti header format</div>
           <div className="text-[11px] text-slate-400">{formatFields.length} kolom format + meta</div>
         </div>

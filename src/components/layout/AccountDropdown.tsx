@@ -59,7 +59,7 @@ export function AccountDropdown({ user, onLogout }: { user: SessionUser; onLogou
       {open && pos && typeof document !== 'undefined' && createPortal(
         <div ref={panelRef} role="menu" style={{ top: pos.top, left: pos.left, width: 272 }}
           className="fixed z-[10050] rounded-2xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-[#0F172A] shadow-xl shadow-slate-900/10 dark:shadow-black/30 overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-900/30">
+          <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-900/30 ws-hd">
             <span className={cn('h-11 w-11 rounded-full flex items-center justify-center shrink-0 text-sm font-bold text-white', isSA ? 'bg-gradient-to-br from-violet-500 to-indigo-600' : 'bg-gradient-to-br from-blue-500 to-blue-700')}>{initials(name)}</span>
             <div className="min-w-0 flex-1">
               <div className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{name}</div>

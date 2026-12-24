@@ -15,7 +15,7 @@ function Card({ children, className='' }: { children: React.ReactNode; className
   return <div className={cn('rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm', className)}>{children}</div>;
 }
 function CardHead({ title, desc }: { title: string; desc?: string }) {
-  return <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800"><div className="font-bold text-slate-800 dark:text-slate-100">{title}</div>{desc && <div className="text-xs text-slate-500 mt-0.5">{desc}</div>}</div>;
+  return <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 ws-hd"><div className="font-bold text-slate-800 dark:text-slate-100">{title}</div>{desc && <div className="text-xs text-slate-500 mt-0.5">{desc}</div>}</div>;
 }
 function Notice({ ok, text }: { ok: boolean; text: string }) {
   if (!text) return null;
