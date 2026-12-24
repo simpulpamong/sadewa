@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Pencil, Save, FolderTree, ChevronDown, ChevronRight, Zap, Loader2, CheckCircle2, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Plus, Pencil, Save, FolderTree, ChevronDown, ChevronRight, Zap, Loader2, CheckCircle2, Image as ImageIcon, RefreshCw, FileText } from 'lucide-react';
+import FormatParser from './FormatParser';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { ImagePicker } from '@/components/ImagePicker';
@@ -15,6 +17,11 @@ const emptySub = (categoryId = ''): Partial<ReportSubcategory> => ({ categoryId,
 export default function Kategori() {
   const { token, isSuper } = useAuth();
   const dialog = useDialog();
+  const navigate = useNavigate();
+  const { search, pathname } = useLocation();
+  const initialTab: 'kategori' | 'format' = pathname.startsWith('/format') || new URLSearchParams(search).get('tab') === 'format' ? 'format' : 'kategori';
+  const [tab, setTab] = useState<'kategori' | 'format'>(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
   const [cats, setCats] = useState<ReportCategory[]>([]);
   const [subs, setSubs] = useState<ReportSubcategory[]>([]);
   // loading: true hanya saat load pertama (belum ada data sama sekali)
@@ -53,7 +60,7 @@ export default function Kategori() {
   const provision = async (cat: ReportCategory) => {
     const ok = await dialog.confirm({
       title: 'Otomasi & Aktifkan Kategori', tone: 'info', confirmLabel: 'Aktifkan',
-      message: <>Buat Spreadsheet & Folder Drive terpisah untuk <b>{cat.name}</b> lalu simpan ID-nya?</>
+      message: <>Siapkan Folder Drive (foto) dan Spreadsheet ekspor (opsional) untuk <b>{cat.name}</b>? Database utama laporan tetap Firestore.</>
     });
     if (!ok) return;
     setBusy(cat.id);
@@ -104,6 +111,40 @@ export default function Kategori() {
     }
   };
 
+  const formatAvailable = isSuper;
+  const activeTab = tab === 'format' && formatAvailable ? 'format' : 'kategori';
+  const TabSwitch = (
+    <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] p-1 shadow-sm">
+      <button
+        type="button"
+        aria-pressed={activeTab === 'kategori'}
+        onClick={() => { setTab('kategori'); navigate('/kategori', { replace: true }); }}
+        className={cn('inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition', activeTab === 'kategori' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800')}
+      >
+        <FolderTree className="w-4 h-4" />Kategori & Folder
+      </button>
+      {formatAvailable && (
+        <button
+          type="button"
+          aria-pressed={activeTab === 'format'}
+          onClick={() => { setTab('format'); navigate('/kategori?tab=format', { replace: true }); }}
+          className={cn('inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition', activeTab === 'format' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800')}
+        >
+          <FileText className="w-4 h-4" />Format & Parser
+        </button>
+      )}
+    </div>
+  );
+
+  if (activeTab === 'format') {
+    return (
+      <div className="space-y-5">
+        {TabSwitch}
+        <FormatParser />
+      </div>
+    );
+  }
+
   // ── Loading state: tampil hanya saat pertama kali (belum ada data) ─────────
   if (loading) {
     return (
@@ -134,6 +175,7 @@ export default function Kategori() {
 
   return (
     <div className="space-y-5">
+      {TabSwitch}
       {/* Header */}
       {isSuper && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -248,7 +290,7 @@ export default function Kategori() {
                     {!cat.active && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">nonaktif</span>}
                     {cat.config?.spreadsheetId && cat.config?.driveRootFolderId && (
                       <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
-                        <CheckCircle2 className="w-3 h-3" />Spreadsheet & Folder terpisah
+                        <CheckCircle2 className="w-3 h-3" />Drive/Ekspor siap
                       </span>
                     )}
                   </div>
@@ -262,7 +304,7 @@ export default function Kategori() {
                     <button
                       onClick={() => provision(cat)}
                       disabled={!!busy}
-                      title="Otomasi: buat Spreadsheet & Folder Drive terpisah"
+                      title="Otomasi: siapkan Folder Drive & Spreadsheet ekspor (opsional)"
                       className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600/90 hover:bg-violet-500 disabled:opacity-50 text-white px-2.5 py-1.5 text-xs font-semibold transition"
                     >
                       {provisioning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
@@ -393,9 +435,9 @@ export default function Kategori() {
               <div className="sm:col-span-2"><Inp label="Deskripsi" value={editSub.description || ''} onChange={v => setEditSub({ ...editSub, description: v })} /></div>
               <Inp label="Urutan" type="number" value={String(editSub.order ?? 0)} onChange={v => setEditSub({ ...editSub, order: Number(v) })} />
               <Inp label="Folder Drive" value={editSub.config?.driveFolder || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), driveFolder: v } })} />
-              <Inp label="Sheet Laporan" value={editSub.config?.reportSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), reportSheet: v } })} />
-              <Inp label="Sheet Foto" value={editSub.config?.photoSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), photoSheet: v } })} />
-              <div className="sm:col-span-2"><Inp label="Sheet Narasi" value={editSub.config?.narrativeSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), narrativeSheet: v } })} /></div>
+              <Inp label="Tab Sheet Laporan (ekspor, opsional)" value={editSub.config?.reportSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), reportSheet: v } })} />
+              <Inp label="Tab Sheet Foto (ekspor, opsional)" value={editSub.config?.photoSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), photoSheet: v } })} />
+              <div className="sm:col-span-2"><Inp label="Tab Sheet Narasi (ekspor, opsional)" value={editSub.config?.narrativeSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), narrativeSheet: v } })} /></div>
             </div>
 
             {/* Image Picker */}

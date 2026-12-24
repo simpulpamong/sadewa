@@ -36,13 +36,24 @@ export default function FormatParser() {
     setCats(r.categories); setSubs(r.subcategories);
     if (!sel && r.subcategories?.length) setSel(r.subcategories.find((s:any)=>s.active!==false)?.id || r.subcategories[0].id);
   };
-  useEffect(()=>{ load(); }, []); // eslint-disable-line
+  useEffect(()=>{ if (token) load().catch((e:any) => dialog.toast(e?.message || 'Gagal memuat format parser.', 'danger')); }, [token]);
   useEffect(()=>{ const s = subs.find(x=>x.id===sel) || null; setSub(s ? JSON.parse(JSON.stringify(s)) : null); setMsg(''); }, [sel, subs]);
   useEffect(()=>{ if (subs.length && !subs.some(s=>s.id===sel)) setSel(subs.find(s=>s.active!==false)?.id || subs[0].id); }, [subs]); // eslint-disable-line
 
   const save = async () => {
     if (!sub) return;
-    try { await api(`/api/admin/subcategories/${sub.id}`, { method:'PUT', headers: authHeaders(token), body: JSON.stringify({ format: sub.format, config: sub.config, name: sub.name, description: sub.description, active: sub.active }) }); setMsg('Tersimpan. Parser dinamis memakai konfigurasi ini.'); dialog.toast('Format & parser tersimpan.', 'success'); load(); }
+    const fields = sub.format?.fields || [];
+    const keys = fields.map(f => String(f.key || '').trim().toLowerCase());
+    if (fields.some(f => !String(f.key || '').trim() || !String(f.label || '').trim())) {
+      dialog.toast('Setiap field wajib memiliki key dan label.', 'warning'); return;
+    }
+    if (new Set(keys).size !== keys.length) {
+      dialog.toast('Key field tidak boleh duplikat.', 'warning'); return;
+    }
+    if (String(sub.format?.template || '').length > 20000) {
+      dialog.toast('Template terlalu panjang (maksimal 20.000 karakter).', 'warning'); return;
+    }
+    try { await api(`/api/admin/subcategories/${sub.id}`, { method:'PUT', headers: authHeaders(token), body: JSON.stringify({ format: sub.format, config: sub.config, name: sub.name, description: sub.description, active: sub.active }) }); setMsg('Tersimpan. Parser dinamis memakai konfigurasi ini.'); dialog.toast('Format & parser tersimpan.', 'success'); await load(); }
     catch(e:any){ dialog.toast(e.message, 'danger'); }
   };
   const auto = () => {

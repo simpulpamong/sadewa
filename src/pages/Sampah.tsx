@@ -32,12 +32,12 @@ export default function Sampah() {
 
   const restore = async (it: any) => {
     setBusy(true); setMsg('');
-    try { await api(`/api/admin/rekap/${it.id}/restore`, { method: 'POST', headers: authHeaders(token) }); setMsg(`Dipulihkan: ${it.reportId||it.id}. Baris dikembalikan dari sheet SAMPAH.`); load(); }
+    try { await api(`/api/admin/rekap/${it.id}/restore`, { method: 'POST', headers: authHeaders(token) }); setMsg(`Dipulihkan: ${it.reportId||it.id}. Data dikembalikan di Firestore.`); load(); }
     catch(e:any){ setErr(e.message); } finally { setBusy(false); }
   };
   const delPermanent = async (it: any) => {
     setBusy(true); setMsg(''); setConfirm(null);
-    try { await api(`/api/admin/rekap/${it.id}`, { method: 'DELETE', headers: authHeaders(token) }); setMsg(`Dihapus permanen: ${it.reportId||it.id}. Data dihapus dari sheet SAMPAH dan file Drive dipindah ke Sampah Drive.`); load(); }
+    try { await api(`/api/admin/rekap/${it.id}`, { method: 'DELETE', headers: authHeaders(token) }); setMsg(`Dihapus permanen: ${it.reportId||it.id}. Data dihapus dari Firestore; file Drive dicoba dihapus permanen.`); load(); }
     catch(e:any){ setErr(e.message); } finally { setBusy(false); }
   };
   const openPhotos = (it: any) => {
@@ -90,7 +90,7 @@ export default function Sampah() {
 
       <Modal open={!!confirm} onClose={()=>setConfirm(null)} title="Hapus Permanen" icon={<AlertTriangle className="w-4 h-4 text-rose-400"/>} size="sm"
         footer={<><button onClick={()=>setConfirm(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button><button disabled={busy} onClick={()=>delPermanent(confirm)} className="rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Hapus Permanen</button></>}>
-        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{confirm?.reportId}</b> akan dihapus permanen dari sheet <code>SAMPAH</code> dan file/folder Drive dipindahkan ke <b>Sampah Drive</b>. Tindakan ini tidak dapat dibatalkan dari aplikasi.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{confirm?.reportId}</b> akan dihapus permanen dari Firestore dan file/folder Drive akan dicoba dihapus permanen. Tindakan ini tidak dapat dibatalkan dari aplikasi.</p>
       </Modal>
       <ImageLightbox open={lb.open} images={lb.images} index={lb.index} onClose={()=>setLb(s=>({...s,open:false}))} onIndex={i=>setLb(s=>({...s,index:i}))} />
     </div>

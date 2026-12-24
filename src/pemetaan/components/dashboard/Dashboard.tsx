@@ -63,7 +63,7 @@ function SplashScreen() {
     >
       <div className="relative flex h-16 w-16 items-center justify-center">
         <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 dark:border-slate-700 border-t-blue-600" />
-        <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm"><img src="/assets/sadewa-white.svg" alt="SADEWA" className="h-6 w-6 object-contain" /></span>
+        <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="h-6 w-6 object-contain" /></span>
       </div>
       <div className="mt-4 text-center">
         <p className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100">Memuat Pemetaan…</p>

@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { handleExportPdf } from './exportPdf';
+import { withDriveFallback, withSheetsFallback } from './ingest/googleAuth';
 
 // Load env: admin .env → sibling SADEWA .env → /data/SiproGo/sadewa/.env (shared, sama dengan SADEWA)
 function loadEnvFile(p: string) {
@@ -40,7 +41,8 @@ interface Session { userId: string; username: string; role: Role; categoryScopes
 interface StoredSession extends Session { createdAt: number }
 const sessions = new Map<string, Session>(); // cache lokal (cepat, fallback instance); sumber kebenaran = Firestore admin_sessions
 const SESSION_TTL = 10 * 60 * 60 * 1000; // 10h
-const SESSION_CACHE_TTL = 60_000;
+// Authorization cache is deliberately short: role/scope changes and revocations must take effect quickly.
+const SESSION_CACHE_TTL = 5_000;
 const sessionCacheAt = new Map<string, number>();
 const SESSIONS_COL = 'admin_sessions';
 
@@ -152,16 +154,34 @@ function getDb() {
   throw last instanceof Error ? last : new Error('FIREBASE_SERVICE_ACCOUNT bukan JSON valid.');
 }
 
-async function callAppsScript(action: string, data: any = {}) {
-  const url = process.env.APPS_SCRIPT_URL;
-  if (!url) return { ok: false, skipped: true, message: 'APPS_SCRIPT_URL belum dikonfigurasi.' };
-  const res = await fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, token: process.env.APPS_SCRIPT_TOKEN || '', data }),
-  });
-  const json = await res.json().catch(() => ({} as any));
-  if (!res.ok || json?.success === false) return { ok: false, message: json?.message || `Apps Script error ${res.status}`, json };
-  return { ok: true, json };
+async function bestEffortDriveTrash(fileIds: string[], folderId?: string, trashed = true) {
+  const ids = Array.from(new Set([...(fileIds || []), folderId || ''].map(s => String(s || '').trim()).filter(Boolean)));
+  if (!ids.length) return { ok: true, skipped: true };
+  try {
+    await withDriveFallback(async (drive) => {
+      for (const id of ids) {
+        await drive.files.update({ fileId: id, requestBody: { trashed }, supportsAllDrives: true } as any).catch(() => {});
+      }
+    });
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, message: e?.message || 'Drive update gagal' };
+  }
+}
+
+async function bestEffortDriveDelete(fileIds: string[], folderId?: string) {
+  const ids = Array.from(new Set([...(fileIds || []), folderId || ''].map(s => String(s || '').trim()).filter(Boolean)));
+  if (!ids.length) return { ok: true, skipped: true };
+  try {
+    await withDriveFallback(async (drive) => {
+      for (const id of ids) {
+        await drive.files.delete({ fileId: id, supportsAllDrives: true } as any).catch(() => {});
+      }
+    });
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, message: e?.message || 'Drive delete gagal' };
+  }
 }
 
 function slugify(s: string) {
@@ -222,7 +242,23 @@ async function createApp(): Promise<express.Express> {
     cacheSession(token, s);
     (req as any).session = s; (req as any).sessionToken = token; next();
   };
-  const superOnly = (req: any, res: any, next: any) => req.session?.role === 'superadmin' ? next() : res.status(403).json({ success: false, message: 'Akses khusus superadmin.' });
+  const superOnly = async (req: any, res: any, next: any) => {
+    try {
+      // Never trust the role stored in the session alone. Re-read the account for every privileged request.
+      const snap = await getDb().collection('admin_users').doc(String(req.session?.userId || '')).get();
+      const account = snap.exists ? snap.data() as any : null;
+      if (!account || account.active === false || account.role !== 'superadmin') {
+        const token = String(req.sessionToken || '').trim();
+        if (token) { dropSessionCache(token); await deletePersistedSession(token); }
+        return res.status(403).json({ success: false, message: 'Akses khusus superadmin.' });
+      }
+      req.session.role = 'superadmin';
+      req.session.categoryScopes = [];
+      next();
+    } catch {
+      return res.status(403).json({ success: false, message: 'Akses tidak dapat diverifikasi.' });
+    }
+  };
 
   app.post('/api/auth/login', async (req, res) => {
     try {
@@ -242,15 +278,21 @@ async function createApp(): Promise<express.Express> {
       if (q.empty) return fail();
       const doc = q.docs[0]; const u = doc.data() as any;
       if (u.active === false) { noteFail(key); return res.status(403).json({ success: false, message: 'Akun nonaktif.' }); }
-      const hash = String(u.passwordHash || u.password || '');
+      const hash = String(u.passwordHash || '');
+      const legacyPlain = !hash && typeof u.password === 'string' ? String(u.password) : '';
       let ok = false;
       if (hash.startsWith('$2')) {
         ok = await bcrypt.compare(pw, hash);
-      } else if (hash) {
-        // legacy/plain fallback (migrate on successful login)
-        ok = hash === pw;
+      } else if (legacyPlain) {
+        // Migrasi satu-kali dari password plaintext lama ke bcrypt. Setelah berhasil, plaintext dihapus.
+        ok = legacyPlain === pw;
         if (ok) {
-          try { await doc.ref.set({ passwordHash: await bcrypt.hash(pw, 12), password: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() }, { merge: true }); } catch {}
+          try {
+            await doc.ref.set({ passwordHash: await bcrypt.hash(pw, 12), password: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          } catch (e) {
+            console.warn('[auth] gagal migrasi password legacy:', (e as Error)?.message || e);
+            return res.status(500).json({ success: false, message: 'Migrasi keamanan akun gagal. Coba lagi.' });
+          }
         }
       }
       if (!ok) return fail();
@@ -272,8 +314,14 @@ async function createApp(): Promise<express.Express> {
   app.get('/api/auth/me', auth, async (req: any, res) => {
     try {
       const db = getDb(); const snap = await db.collection('admin_users').doc(String(req.session.userId)).get();
-      const u = snap.exists ? (snap.data() as any) : {};
-      res.json({ success: true, user: { ...req.session, displayName: u.displayName || req.session.username, active: u.active !== false } });
+      if (!snap.exists || (snap.data() as any)?.active === false) return res.status(401).json({ success: false, message: 'Akun tidak aktif.' });
+      const u = snap.data() as any;
+      // Refresh role and scopes from the authoritative account document.
+      const role = u.role === 'superadmin' ? 'superadmin' : 'admin';
+      const scopes = role === 'superadmin' ? [] : (Array.isArray(u.categoryScopes) ? u.categoryScopes.filter((x: any) => typeof x === 'string') : []);
+      req.session.role = role;
+      req.session.categoryScopes = scopes;
+      res.json({ success: true, user: { ...req.session, role, categoryScopes: scopes, displayName: u.displayName || req.session.username, active: true } });
     } catch { res.json({ success: true, user: req.session }); }
   });
   app.post('/api/auth/logout', auth, async (req: any, res) => {
@@ -432,6 +480,10 @@ async function createApp(): Promise<express.Express> {
       }
       if (b.role === 'superadmin' || b.role === 'admin') patch.role = b.role;
       if (typeof b.active === 'boolean') patch.active = b.active;
+      // Do not allow the currently authenticated superadmin to demote or disable itself.
+      if (String(req.params.id) === (req as any).session.userId && (patch.role === 'admin' || patch.active === false)) {
+        return res.status(400).json({ success: false, message: 'Akun superadmin yang sedang aktif tidak dapat diturunkan atau dinonaktifkan sendiri.' });
+      }
       if (patch.role === 'superadmin') patch.categoryScopes = [];
       else if (Array.isArray(b.categoryScopes)) patch.categoryScopes = b.categoryScopes.filter((x: any) => typeof x === 'string').slice(0, 50);
       if (b.password && String(b.password).length >= 6) patch.passwordHash = await bcrypt.hash(String(b.password), 12);
@@ -478,12 +530,20 @@ async function createApp(): Promise<express.Express> {
   }
   function safeFormat(v: any) {
     if (!v || typeof v !== 'object') return { template: '', fields: [] };
-    const fields = Array.isArray(v.fields) ? v.fields.slice(0, 80).map((f: any) => ({
-      key: safeStr(f?.key, 60), label: safeStr(f?.label, 120),
-      aliases: Array.isArray(f?.aliases) ? f.aliases.slice(0, 20).map((a: any) => safeStr(a, 120)).filter(Boolean) : [],
-      required: Boolean(f?.required), type: ['text','time','number','multiline'].includes(f?.type) ? f.type : 'text',
-    })).filter((f: any) => f.key || f.label) : [];
-    return { template: safeStr(v.template, 20000), fields, version: Number(v.version) || 1 };
+    const fields: any[] = [];
+    const seenKeys = new Set<string>();
+    if (Array.isArray(v.fields)) for (const raw of v.fields.slice(0, 80)) {
+      const key = safeStr(raw?.key, 60).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_|_$/g, '');
+      const label = safeStr(raw?.label, 120).trim();
+      if (!key || !label || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      fields.push({
+        key, label,
+        aliases: Array.isArray(raw?.aliases) ? Array.from(new Set(raw.aliases.slice(0, 20).map((a: any) => safeStr(a, 120).trim()).filter(Boolean))) : [],
+        required: Boolean(raw?.required), type: ['text','time','number','multiline'].includes(raw?.type) ? raw.type : 'text',
+      });
+    }
+    return { template: safeStr(v.template, 20000), fields, version: Math.max(1, Math.min(999999, Number(v.version) || 1)) };
   }
   function catPayload(b: any, isCreate: boolean) {
     const has = (k: string) => !!b && Object.prototype.hasOwnProperty.call(b, k) && b[k] !== undefined;
@@ -591,10 +651,13 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
     try {
       const body = req.body || {};
       const kategori = String(body?.data?.kategori || body?.kategori || '').trim();
+      if (!kategori) return res.status(400).json({ success: false, message: 'Kategori/subkategori wajib dipilih.' });
       if (kategori) {
         const scope = await resolveKategoriScope(kategori);
-        if (scope?.categoryId && !canAccessCategory(req, scope.categoryId)) return res.status(403).json({ success: false, message: 'Akses kategori ditolak.' });
-        if (!scope && req.session?.role !== 'superadmin') return res.status(403).json({ success: false, message: 'Kategori/subkategori tidak dikenali atau akses ditolak.' });
+        // Scoped admins may only submit to a real Firestore category. Never fall back to legacy/static keys.
+        if (!scope || !scope.categoryId || !canAccessCategory(req, scope.categoryId)) {
+          return res.status(403).json({ success: false, message: 'Kategori/subkategori tidak dikenali atau akses ditolak.' });
+        }
       }
       return handleSadewaAction(req as any, res as any);
     } catch (e: any) {
@@ -614,13 +677,20 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       if (req.session.role !== 'superadmin' && categoryId && !req.session.categoryScopes.includes(categoryId)) {
         return res.status(403).json({ success: false, message: 'Tidak punya akses kategori ini.' });
       }
+      const lim = Math.min(Number(limit)||200, 500);
       let q: any = db.collection('sadewa_reports');
       if (categoryId) q = q.where('categoryId', '==', categoryId);
       if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
-      // avoid composite index issues: fetch and filter deleted in memory
-      q = q.orderBy('createdAt', 'desc').limit(Math.min(Number(limit)||200, 500));
-      const s = await q.get().catch(() => null);
+      // avoid composite index issues: try ordered query, fallback to in-memory sort
+      let s: any = await q.orderBy('createdAt', 'desc').limit(lim).get().catch(() => null);
+      if (!s) {
+        let q2: any = db.collection('sadewa_reports');
+        if (categoryId) q2 = q2.where('categoryId', '==', categoryId);
+        if (subcategoryId) q2 = q2.where('subcategoryId', '==', subcategoryId);
+        s = await q2.limit(lim).get().catch(() => null);
+      }
       let items = s ? s.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [];
+      items.sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
       items = items.filter((i: any) => wantTrash ? i.deleted === true : i.deleted !== true);
       if (req.session.role !== 'superadmin') {
         const allowed = new Set(req.session.categoryScopes);
@@ -639,16 +709,17 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const allowed = ['lokasi','tanggal','pelapor','kronologi','tindakan','keterangan','status','objek','korban','penyebab'];
       const patch: any = { updatedAt: FieldValue.serverTimestamp(), updatedBy: req.session.username };
       for (const k of allowed) if (k in b) patch[k] = b[k];
-      await ref.set(patch, { merge: true });
-      // best-effort sync key fields to sheet
-      if (doc.reportId && (doc.sheetNames?.reportSheet || doc.sheetNames)) {
-        const sn = doc.sheetNames || {};
-        const updates: any = {};
-        if ('lokasi' in b) updates['LOKASI'] = b.lokasi;
-        if ('tanggal' in b) updates['TANGGAL'] = b.tanggal;
-        if ('pelapor' in b) updates['PELAPOR'] = b.pelapor;
-        if (Object.keys(updates).length) await callAppsScript('updateReport', { reportId: doc.reportId, reportSheet: sn.reportSheet, spreadsheetId: sn.spreadsheetId, updates }).catch(() => {});
+      // sinkronkan juga ke field parsed/dynamicValues yang umum agar rekap/export tetap konsisten
+      const parsedPatch: any = { ...(doc.parsed || {}) };
+      const dynPatch: any = { ...(doc.dynamicValues || doc.dynamic || {}) };
+      for (const k of allowed) {
+        if (!(k in b)) continue;
+        parsedPatch[k] = b[k];
+        if (k in dynPatch) dynPatch[k] = b[k];
       }
+      patch.parsed = parsedPatch;
+      patch.dynamicValues = dynPatch;
+      await ref.set(patch, { merge: true });
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
@@ -658,11 +729,10 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
       const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
       const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const sn = doc.sheetNames || {};
       const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const gas = await callAppsScript('moveToTrash', { reportId: doc.reportId, spreadsheetId: sn.spreadsheetId, sheetNames: { reportSheet: sn.reportSheet, photoSheet: sn.photoSheet, narrativeSheet: sn.narrativeSheet }, folderId: doc.folderId || '', fileIds });
+      const drive = await bestEffortDriveTrash(fileIds, doc.folderId || '', true);
       await ref.set({ deleted: true, deletedAt: FieldValue.serverTimestamp(), deletedBy: req.session.username, status: 'SAMPAH' }, { merge: true });
-      res.json({ success: true, sheet: gas });
+      res.json({ success: true, drive });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
@@ -671,11 +741,10 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
       const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
       const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const sn = doc.sheetNames || {};
       const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const gas = await callAppsScript('restoreFromTrash', { reportId: doc.reportId, spreadsheetId: sn.spreadsheetId, sheetNames: { reportSheet: sn.reportSheet, photoSheet: sn.photoSheet, narrativeSheet: sn.narrativeSheet }, folderId: doc.folderId || '', fileIds });
+      const drive = await bestEffortDriveTrash(fileIds, doc.folderId || '', false);
       await ref.set({ deleted: false, deletedAt: null, restoredAt: FieldValue.serverTimestamp(), restoredBy: req.session.username, status: 'TERSIMPAN' }, { merge: true });
-      res.json({ success: true, sheet: gas });
+      res.json({ success: true, drive });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
@@ -684,12 +753,101 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
       const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
       const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const sn = doc.sheetNames || {};
       const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const gas = await callAppsScript('deletePermanent', { reportId: doc.reportId, spreadsheetId: sn.spreadsheetId, sheetNames: { reportSheet: sn.reportSheet, photoSheet: sn.photoSheet, narrativeSheet: sn.narrativeSheet }, folderId: doc.folderId || '', fileIds });
+      const drive = await bestEffortDriveDelete(fileIds, doc.folderId || '');
       await ref.delete();
-      res.json({ success: true, sheet: gas });
+      res.json({ success: true, drive });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
+  });
+
+  // Export rekap Firestore -> Google Sheet (sekali klik, tetap bisa dibuka/diedit di Sheets)
+  app.post('/api/admin/rekap/export-sheet', auth, async (req: any, res) => {
+    try {
+      const db = getDb();
+      const b = req.body || {};
+      const { categoryId, subcategoryId, start, end, trash } = b as any;
+      const wantTrash = String(trash) === '1' || String(trash) === 'true';
+      if (req.session.role !== 'superadmin' && categoryId && !req.session.categoryScopes.includes(categoryId)) {
+        return res.status(403).json({ success: false, message: 'Tidak punya akses kategori ini.' });
+      }
+      let q: any = db.collection('sadewa_reports');
+      if (categoryId) q = q.where('categoryId', '==', categoryId);
+      if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
+      let s: any = await q.orderBy('createdAt', 'desc').limit(1000).get().catch(() => null);
+      if (!s) {
+        let q2: any = db.collection('sadewa_reports');
+        if (categoryId) q2 = q2.where('categoryId', '==', categoryId);
+        if (subcategoryId) q2 = q2.where('subcategoryId', '==', subcategoryId);
+        s = await q2.limit(1000).get().catch(() => null);
+      }
+      let items = s ? s.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [];
+      items.sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+      items = items.filter((i: any) => wantTrash ? i.deleted === true : i.deleted !== true);
+      if (req.session.role !== 'superadmin') {
+        const allowed = new Set(req.session.categoryScopes);
+        items = items.filter((i: any) => allowed.has(i.categoryId));
+      }
+      if (start || end) {
+        items = items.filter((it: any) => {
+          const raw = it.waktuSubmit || it.tanggal || '';
+          const ms = Date.parse(raw); if (!Number.isFinite(ms)) return true;
+          const d = new Date(ms); const day = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+          if (start && day < String(start)) return false;
+          if (end && day > String(end)) return false;
+          return true;
+        });
+      }
+
+      // build dynamic header from formatFields snapshot or common keys
+      const base = ['No','Waktu Submit','ID Laporan','Kategori','Subkategori'];
+      const tail = ['Lokasi','Tanggal','Pelapor','Kronologi','Tindakan','Keterangan','Latitude','Longitude','Google Maps','Folder Drive','Jumlah Foto','Status'];
+      const dynKeys: string[] = [];
+      const dynLabels: Record<string,string> = {};
+      for (const it of items) {
+        const ffs = Array.isArray(it.formatFields) ? it.formatFields : [];
+        for (const f of ffs) {
+          const k = String(f?.key || '').trim(); const l = String(f?.label || k).trim();
+          if (!k || dynKeys.includes(k)) continue;
+          if (tail.map(x=>x.toLowerCase()).includes(l.toLowerCase())) continue;
+          dynKeys.push(k); dynLabels[k] = l || k;
+        }
+        const dv = it.dynamicValues && typeof it.dynamicValues === 'object' ? it.dynamicValues : (it.parsed?.dynamic && typeof it.parsed.dynamic === 'object' ? it.parsed.dynamic : null);
+        if (dv) for (const k of Object.keys(dv)) { if (!k || dynKeys.includes(k) || base.concat(tail).map(x=>x.toLowerCase()).includes(k.toLowerCase())) continue; dynKeys.push(k); dynLabels[k] = k; }
+      }
+      const headers = [...base, ...dynKeys.map(k => dynLabels[k] || k), ...tail];
+      const getVal = (it: any, key: string) => {
+        const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
+        const p = it?.parsed || {};
+        const v = dv?.[key] ?? p?.[key] ?? it?.[key] ?? it?.[key.toLowerCase()] ?? '';
+        if (v === null || v === undefined) return '';
+        if (Array.isArray(v)) return v.join(', ');
+        if (typeof v === 'object') return JSON.stringify(v);
+        return String(v);
+      };
+      const rows = items.map((it: any, idx: number) => {
+        const row: any[] = [idx+1, it.waktuSubmit || '', it.reportId || '', it.categoryName || it.categoryId || '', it.subcategoryName || it.subcategoryId || ''];
+        for (const k of dynKeys) row.push(getVal(it, k));
+        row.push(it.lokasi || getVal(it,'lokasi'), it.tanggal || getVal(it,'tanggal'), it.pelapor || getVal(it,'pelapor'), it.kronologi || getVal(it,'kronologi'), it.tindakan || getVal(it,'tindakan'), it.keterangan || getVal(it,'keterangan'), it.lat ?? '', it.lng ?? '', it.googleMaps || '', it.folderDrive || '', it.jumlahFoto ?? '', it.status || '');
+        return row.map(v => (v === null || v === undefined) ? '' : (typeof v === 'number' ? v : String(v)));
+      });
+
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+      const title = `Rekap Sadewa ${stamp}`.slice(0, 100);
+      const result = await withSheetsFallback(async (sheets) => {
+        const created = await sheets.spreadsheets.create({ requestBody: { properties: { title }, sheets: [{ properties: { title: 'Rekap', gridProperties: { frozenRowCount: 1 } } }] } } as any);
+        const spreadsheetId = String(created.data.spreadsheetId || '');
+        const sheetId = Number(created.data.sheets?.[0]?.properties?.sheetId || 0);
+        await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Rekap!A1', valueInputOption: 'RAW', requestBody: { values: [headers, ...rows] } } as any);
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [
+          { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: { red: 0.12, green: 0.31, blue: 0.47 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: 'userEnteredFormat(backgroundColor,textFormat)' } },
+          { autoResizeDimensions: { dimensions: { sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: Math.min(headers.length, 30) } } },
+        ] } } as any);
+        return { spreadsheetId, spreadsheetUrl: created.data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}` };
+      });
+      res.json({ success: true, ...result, total: items.length, title });
+    } catch (e: any) { res.status(500).json({ success: false, message: e?.message || 'Gagal ekspor ke Google Sheet.' }); }
   });
 
   // Konfigurasi Drive (untuk menu iframe Drive di admin)
@@ -797,34 +955,133 @@ Demikian yang dapat kami laporkan untuk menjadikan periksa, dan apabila ada perk
 
 *YANG MELAPORKAN :*_ *[NAMA PELAPOR]*_Komandan Regu [A/B/C/D/E] Satpol PP Ponorogo.
  *TEMBUSAN*1. Dir Pol PP Kemendagri.2. Kasatpol PP Prov. Jatim.`;
-      const TPL_GENERIC = (name: string) => `LAPORAN ${name}
+      const TPL_PIKET = `Kepada. Yth. 
+Kepala Satuan Polisi Pamong Praja Kabupaten Ponorogo
 
-Hari/Tanggal: 
-Waktu: 
-Lokasi: 
-Kronologi: 
-Tindakan: 
-Pelapor/Petugas: 
-Keterangan: `;
+Berikut Kami Melaporkan Hasil Pelaksanaan Kegiatan Piket Mako Sebagai Berikut :
+Hari Pelaksanaan Dan Lokasi Kegiatan :
 
-      const fields = [
-        { key: 'tanggal', label: 'Hari/Tanggal', aliases: ['HARI DAN TANGGAL', 'TANGGAL', 'HARI/TANGGAL'], required: true },
-        { key: 'waktu', label: 'Waktu', aliases: ['WAKTU', 'JAM'], type: 'time' },
-        { key: 'lokasi', label: 'Lokasi', aliases: ['LOKASI', 'ALAMAT'], required: true, type: 'multiline' },
-        { key: 'kronologi', label: 'Kronologi', aliases: ['KRONOLOGI'], type: 'multiline' },
-        { key: 'tindakan', label: 'Tindakan', aliases: ['TINDAKAN', 'PENANGANAN'], type: 'multiline' },
-        { key: 'pelapor', label: 'Pelapor/Petugas', aliases: ['PELAPOR', 'PETUGAS', 'YANG MELAPORKAN'] },
-        { key: 'keterangan', label: 'Keterangan', aliases: ['KETERANGAN', 'KENDALA'], type: 'multiline' },
+- Hari : [Hari]
+- Tanggal : [Tanggal]
+- Jam : [Jam]
+- Lokasi : 
+[Rincian lokasi]
+- Rincian Kegiatan :  
+[Rincian kegiatan]
+
+   Personil regu [Regu]
+
+1. [Nama personil]
+
+Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.
+
+Yang melaporkan
+[Nama pelapor]
+
+Tembusan :
+1. Dir Pol PP Kemendagri
+2. Kasatpol PP Prov Jatim.`;
+
+      const TPL_KENDARAAN = `LAPORAN PEMAKAIAN KENDARAAN 
+
+Kepada. Yth.  
+Kepala Satuan Polisi Pamong Praja Kabupaten Ponorogo
+ 
+Berikut Kami Sampaikan Laporan  kondisi Kendaraan Operasional Satpol PP Kab. Ponorogo
+
+Jenis            : [Jenis Kendaraan]
+Nopol           : [Nomor Polisi]
+Kondisi        :  [Kondisi Kendaraan]
+
+- Hari      : [Hari]
+- Tgl       : [Tanggal]
+- Waktu     : [Waktu]
+ 
+Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.
+
+Yang melaporkan
+
+[Nama Pelapor]`;
+
+      const FIELDS_KEBAKARAN = [
+        { key: 'objek', label: 'Objek', aliases: ['OBJEK', 'Objek Kebakaran', 'JENIS KEJADIAN'], required: true },
+        { key: 'hari_tanggal', label: 'Hari dan Tanggal Pelaksanaan', aliases: ['HARI DAN TANGGAL PELAKSANAAN', 'HARI, TANGGAL PELAKSANAAN', 'HARI, TANGGAL', 'Hari, Tanggal'], required: true },
+        { key: 'laporan_masuk', label: 'Laporan Masuk', aliases: ['LAPORAN MASUK', 'Waktu masuk'], required: true, type: 'time' },
+        { key: 'waktu_berangkat', label: 'Waktu Berangkat', aliases: ['WAKTU BERANGKAT', 'Berangkat'], required: true, type: 'time' },
+        { key: 'tiba_dilokasi', label: 'Tiba di Lokasi', aliases: ['TIBA DILOKASI', 'Tiba Di Lokasi'], required: true, type: 'time' },
+        { key: 'mulai_kegiatan', label: 'Mulai Kegiatan', aliases: ['MULAI KEGIATAN'], required: true, type: 'time' },
+        { key: 'selesai_kegiatan', label: 'Selesai Kegiatan', aliases: ['SELESAI KEGIATAN'], required: true, type: 'time' },
+        { key: 'tiba_kembali_di_mako', label: 'Tiba Kembali di Mako', aliases: ['TIBA KEMBALI DI MAKO', 'KEMBALI KE MAKO', 'Kembali ke Mako'], required: true, type: 'time' },
+        { key: 'lokasi', label: 'Lokasi', aliases: ['LOKASI', 'Alamat', 'LOKASI KEJADIAN'], required: true, type: 'multiline' },
+        { key: 'jarak_tempuh', label: 'Jarak Tempuh Perjalanan', aliases: ['JARAK TEMPUH PERJALANAN', 'JARAK TEMPUH'], required: false },
+        { key: 'estimasi_waktu', label: 'Estimasi Waktu Perjalanan', aliases: ['ESTIMASI WAKTU PERJALANAN', 'ESTIMASI WAKTU', 'ESTIMAS WAKTU PERJALANAN'], required: false },
+        { key: 'pelapor', label: 'Pemberi Informasi (Pelapor/Pemohon)', aliases: ['PEMBERI INFORMASI ( PELAPOR / PEMOHON )', 'PEMBERI INFORMASI', 'PELAPOR', 'PEMOHON', 'PELAPOR / PEMOHON'], required: true },
+        { key: 'pemilik', label: 'Pemilik', aliases: ['PEMILIK'], required: false },
+        { key: 'jumlah_penghuni', label: 'Jumlah Penghuni', aliases: ['JUMLAH PENGHUNI RUMAH YANG TERDAMPAK', 'JUMLAH PENGHUNI'], required: false },
+        { key: 'luas_area', label: 'Luas Area', aliases: ['LUAS AREA', 'Areal yang terbakar', 'AREAL YANG TERBAKAR'], required: false },
+        { key: 'korban', label: 'Korban', aliases: ['KORBAN'], required: false },
+        { key: 'kendala', label: 'Kendala', aliases: ['KENDALA'], required: false },
+        { key: 'penyebab', label: 'Penyebab', aliases: ['PENYEBAB', 'PENYEBAB KEBAKARAN'], required: false, type: 'multiline' },
+        { key: 'kronologi', label: 'Kronologi', aliases: ['KRONOLOGI', 'KRONOLOGI KEJADIAN'], required: false, type: 'multiline' },
+        { key: 'kerugian', label: 'Perkiraan Kerugian', aliases: ['PERKIRAAN KERUGIAN', 'KERUGIAN'], required: false },
+        { key: 'harta_terselamatkan', label: 'Perkiraan Harta Benda yang Terselamatkan', aliases: ['PERKIRAAN HARTA BENDA YANG TERSELAMATKAN', 'HARTA BENDA YANG TERSELAMATKAN'], required: false },
+        { key: 'tindakan', label: 'Tindakan', aliases: ['TINDAKAN'], required: false, type: 'multiline' },
+        { key: 'rincian_kegiatan', label: 'Rincian Kegiatan', aliases: ['RINCIAN KEGIATAN', 'Rincian Kegiatan'], required: true, type: 'multiline' },
+        { key: 'armada', label: 'Jumlah Unit Kendaraan yang Digunakan', aliases: ['JUMLAH UNIT KENDARAKAN YANG DIGUNAKAN', 'JUMLAH UNIT KENDARAAN YANG DIGUNAKAN', 'JUMLAH ARMADA YANG DIGUNAKAN'], required: false, type: 'multiline' },
+        { key: 'personil', label: 'Personil yang Terlibat', aliases: ['PERSONIL YANG TERLIBAT', 'PERSONIL', 'Personil'], required: true, type: 'multiline' },
+        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['YANG MELAPORKAN'], required: false, type: 'multiline' },
       ];
-      const fmt = (template: string) => ({ template, fields, version: 1 });
+      const FIELDS_ODNK = [
+        { key: 'objek', label: 'Objek', aliases: ['OBJEK', 'OBJEK ODNK', 'JENIS KEJADIAN'], required: true },
+        { key: 'hari_tanggal', label: 'Hari dan Tanggal Pelaksanaan', aliases: ['HARI DAN TANGGAL PELAKSANAAN', 'HARI, TANGGAL PELAKSANAAN', 'HARI, TANGGAL', 'Hari, Tanggal'], required: true },
+        { key: 'laporan_masuk', label: 'Laporan Masuk', aliases: ['LAPORAN MASUK', 'Laporan masuk', 'Waktu masuk'], required: true, type: 'time' },
+        { key: 'waktu_berangkat', label: 'Waktu Berangkat', aliases: ['WAKTU BERANGKAT', 'Berangkat', 'Waktu berangkat'], required: false, type: 'time' },
+        { key: 'tiba_dilokasi', label: 'Tiba di Lokasi', aliases: ['TIBA DILOKASI', 'Tiba dilokasi', 'Tiba di lokasi'], required: false, type: 'time' },
+        { key: 'mulai_kegiatan', label: 'Mulai Kegiatan', aliases: ['MULAI KEGIATAN', 'Mulai Kegiatan'], required: true, type: 'time' },
+        { key: 'selesai_kegiatan', label: 'Selesai Kegiatan', aliases: ['SELESAI KEGIATAN', 'Selesai Kegiatan'], required: true, type: 'time' },
+        { key: 'tiba_kembali_di_mako', label: 'Tiba Kembali di Mako', aliases: ['TIBA KEMBALI DI MAKO', 'TIBA KEMBALI KE MAKO', 'KEMBALI KE MAKO', 'Kembali ke Mako'], required: false, type: 'time' },
+        { key: 'lokasi', label: 'Lokasi', aliases: ['LOKASI', 'Alamat', 'LOKASI KEJADIAN'], required: true, type: 'multiline' },
+        { key: 'jarak_tempuh', label: 'Jarak Tempuh Perjalanan', aliases: ['JARAK TEMPUH PERJALANAN', 'JARAK TEMPUH', 'Jarak tempuh'], required: false },
+        { key: 'estimasi_waktu', label: 'Estimasi Waktu Perjalanan', aliases: ['ESTIMASI WAKTU PERJALANAN', 'ESTIMASI WAKTU', 'Estimasi waktu perjalanan'], required: false },
+        { key: 'pelapor', label: 'Pelapor/Pemohon', aliases: ['PEMBERI INFORMASI ( PELAPOR / PEMOHON )', 'PEMBERI INFORMASI', 'PELAPOR / PEMOHON', 'PELAPOR/PEMOHON', 'PELAPOR', 'PEMOHON'], required: false },
+        { key: 'pemilik', label: 'Pemilik', aliases: ['PEMILIK'], required: false },
+        { key: 'korban', label: 'Korban', aliases: ['KORBAN'], required: false },
+        { key: 'kendala', label: 'Kendala', aliases: ['KENDALA'], required: false },
+        { key: 'kronologi', label: 'Kronologi', aliases: ['KRONOLOGI', 'KRONOLOGI KEJADIAN'], required: false, type: 'multiline' },
+        { key: 'tindakan', label: 'Tindakan', aliases: ['TINDAKAN'], required: false, type: 'multiline' },
+        { key: 'rincian_kegiatan', label: 'Rincian Kegiatan', aliases: ['RINCIAN KEGIATAN', 'Rincian Kegiatan'], required: true, type: 'multiline' },
+        { key: 'armada', label: 'Jumlah Unit Kendaraan yang Digunakan', aliases: ['JUMLAH UNIT KENDARAKAN YANG DIGUNAKAN', 'JUMLAH UNIT KENDARAAN YANG DIGUNAKAN', 'JUMLAH ARMADA YANG DIGUNAKAN'], required: false, type: 'multiline' },
+        { key: 'personil', label: 'Personil yang Terlibat', aliases: ['PERSONIL YANG TERLIBAT', 'PERSONIL', 'Personil'], required: true, type: 'multiline' },
+        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['YANG MELAPORKAN', 'Yang melaporkan'], required: false, type: 'multiline' },
+      ];
+      const FIELDS_PIKET = [
+        { key: 'hari', label: 'Hari', aliases: ['Hari', 'HARI'], required: true },
+        { key: 'tanggal', label: 'Tanggal', aliases: ['Tanggal', 'TANGGAL', 'Tgl', 'TGL'], required: true },
+        { key: 'jam', label: 'Jam', aliases: ['Jam', 'JAM', 'Waktu', 'WAKTU'], required: false },
+        { key: 'lokasi', label: 'Lokasi', aliases: ['Lokasi', 'LOKASI'], required: false, type: 'multiline' },
+        { key: 'rincian_kegiatan', label: 'Rincian Kegiatan', aliases: ['Rincian Kegiatan', 'RINCIAN KEGIATAN'], required: false, type: 'multiline' },
+        { key: 'personil', label: 'Personil', aliases: ['Personil regu', 'Personil', 'PERSONIL', 'PERSONIL YANG TERLIBAT'], required: false, type: 'multiline' },
+        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['Yang melaporkan', 'YANG MELAPORKAN'], required: false },
+      ];
+      const FIELDS_KENDARAAN = [
+        { key: 'jenis', label: 'Jenis', aliases: ['Jenis', 'JENIS', 'Jenis Kendaraan'], required: true },
+        { key: 'nopol', label: 'Nopol', aliases: ['Nopol', 'NOPOL', 'Nomor Polisi', 'No. Polisi'], required: true },
+        { key: 'kondisi', label: 'Kondisi', aliases: ['Kondisi', 'KONDISI'], required: false, type: 'multiline' },
+        { key: 'hari', label: 'Hari', aliases: ['Hari', 'HARI'], required: true },
+        { key: 'tanggal', label: 'Tgl', aliases: ['Tgl', 'TGL', 'Tanggal', 'TANGGAL'], required: true },
+        { key: 'waktu', label: 'Waktu', aliases: ['Waktu', 'WAKTU', 'Jam', 'JAM'], required: false },
+        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['Yang melaporkan', 'YANG MELAPORKAN'], required: false },
+      ];
+      const fmt = (template: string, fields: any[]) => ({ template, fields, version: 1 });
 
       const now = FieldValue.serverTimestamp();
       const damkar = await db.collection('report_categories').add({ name: 'DAMKAR', slug: 'damkar', description: 'Laporan Pemadam Kebakaran & Penyelamatan', order: 1, active: true, image: '1', config: { driveFolder: 'DAMKAR' }, createdAt: now, updatedAt: now });
       const tibum = await db.collection('report_categories').add({ name: 'TIBUM', slug: 'tibum', description: 'Laporan Ketertiban Umum', order: 2, active: true, image: '3', config: { driveFolder: 'TIBUM' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: damkar.id, name: 'Kebakaran', slug: 'kebakaran', description: 'Laporan pemadaman dan penanganan kebakaran', order: 1, active: true, image: '1', format: fmt(TPL_KEBAKARAN), config: { driveFolder: 'KEBAKARAN', reportSheet: 'KEBAKARAN', photoSheet: 'DOKUMENTASI KEBAKARAN', narrativeSheet: 'NARASI KEBAKARAN' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: damkar.id, name: 'ODNK (Non-Kebakaran)', slug: 'odnk', description: 'Laporan evakuasi, rescue, dan kejadian non-kebakaran', order: 2, active: true, image: '2', format: fmt(TPL_ODNK), config: { driveFolder: 'ODNK', reportSheet: 'ODNK', photoSheet: 'DOKUMENTASI ODNK', narrativeSheet: 'NARASI ODNK' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Mako', slug: 'piket-mako', description: 'Laporan piket mako', order: 1, active: true, image: '4', format: fmt(TPL_GENERIC('PIKET MAKO')), config: { driveFolder: 'PIKET_MAKO', reportSheet: 'PIKET MAKO', photoSheet: 'DOKUMENTASI PIKET MAKO', narrativeSheet: 'NARASI PIKET MAKO' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Penggunaan Kendaraan', slug: 'penggunaan-kendaraan', description: 'Laporan penggunaan kendaraan', order: 2, active: true, image: '5', format: fmt(TPL_GENERIC('PENGGUNAAN KENDARAAN')), config: { driveFolder: 'PENGGUNAAN_KENDARAAN', reportSheet: 'PENGGUNAAN KENDARAAN', photoSheet: 'DOKUMENTASI PENGGUNAAN KENDARAAN', narrativeSheet: 'NARASI PENGGUNAAN KENDARAAN' }, createdAt: now, updatedAt: now });
+      await db.collection('report_subcategories').add({ categoryId: damkar.id, name: 'Kebakaran', slug: 'kebakaran', description: 'Laporan pemadaman dan penanganan kebakaran', order: 1, active: true, image: '1', format: fmt(TPL_KEBAKARAN, FIELDS_KEBAKARAN), config: { driveFolder: 'KEBAKARAN', reportSheet: 'KEBAKARAN', photoSheet: 'DOKUMENTASI KEBAKARAN', narrativeSheet: 'NARASI KEBAKARAN' }, createdAt: now, updatedAt: now });
+      await db.collection('report_subcategories').add({ categoryId: damkar.id, name: 'ODNK (Non-Kebakaran)', slug: 'odnk', description: 'Laporan evakuasi, rescue, dan kejadian non-kebakaran', order: 2, active: true, image: '2', format: fmt(TPL_ODNK, FIELDS_ODNK), config: { driveFolder: 'ODNK', reportSheet: 'ODNK', photoSheet: 'DOKUMENTASI ODNK', narrativeSheet: 'NARASI ODNK' }, createdAt: now, updatedAt: now });
+      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Mako', slug: 'piket-mako', description: 'Laporan piket mako', order: 1, active: true, image: '4', format: fmt(TPL_PIKET, FIELDS_PIKET), config: { driveFolder: 'PIKET_MAKO', reportSheet: 'PIKET MAKO', photoSheet: 'DOKUMENTASI PIKET MAKO', narrativeSheet: 'NARASI PIKET MAKO' }, createdAt: now, updatedAt: now });
+      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Kantor', slug: 'piket-kantor', description: 'Laporan piket kantor', order: 2, active: true, image: '4', format: fmt(TPL_PIKET.replace('Piket Mako', 'Piket Kantor').replace('piket mako', 'piket kantor'), FIELDS_PIKET), config: { driveFolder: 'PIKET_KANTOR', reportSheet: 'PIKET KANTOR', photoSheet: 'DOKUMENTASI PIKET KANTOR', narrativeSheet: 'NARASI PIKET KANTOR' }, createdAt: now, updatedAt: now });
+      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Penggunaan Kendaraan', slug: 'penggunaan-kendaraan', description: 'Laporan penggunaan kendaraan', order: 3, active: true, image: '5', format: fmt(TPL_KENDARAAN, FIELDS_KENDARAAN), config: { driveFolder: 'PENGGUNAAN_KENDARAAN', reportSheet: 'PENGGUNAAN KENDARAAN', photoSheet: 'DOKUMENTASI PENGGUNAAN KENDARAAN', narrativeSheet: 'NARASI PENGGUNAAN KENDARAAN' }, createdAt: now, updatedAt: now });
       res.json({ success: true, message: 'Kategori default (DAMKAR, TIBUM + subkategori, template lengkap) dibuat di Firestore.' });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
@@ -898,12 +1155,12 @@ Keterangan: `;
         cfg.spreadsheetId = created.data.spreadsheetId;
         result.spreadsheet = { id: created.data.spreadsheetId, url: created.data.spreadsheetUrl, title, created: true };
         // share spreadsheet best-effort (reader anyone? no - keep restricted; service account owner is enough for API; Apps Script deployer needs access - advise)
-        result.spreadsheet.note = 'Spreadsheet dibuat oleh kredensial app. Pastikan akun deployer Apps Script & pengguna yang perlu akses diberi izin Editor bila memakai akses langsung.';
+        result.spreadsheet.note = 'Spreadsheet ekspor (opsional) dibuat. Database utama laporan tetap Firestore. Beri akses Editor bila perlu dibuka manual.';
       } else { result.spreadsheet = { id: cfg.spreadsheetId, reused: true }; }
 
       if (!cfg.driveFolder) cfg.driveFolder = (cat.name || cat.slug || 'KATEGORI').toUpperCase().replace(/\s+/g, '_');
       await catRef.set({ config: cfg, active: true, provisionedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      res.json({ success: true, message: `Kategori ${cat.name} diprovision & diaktifkan (spreadsheet + folder terpisah).`, config: cfg, result });
+      res.json({ success: true, message: `Kategori ${cat.name} diprovision & diaktifkan (Folder Drive + Spreadsheet ekspor opsional). Database utama tetap Firestore.`, config: cfg, result });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message || 'Gagal provisioning.' }); }
   });
 

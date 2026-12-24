@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, ExternalLink, Filter, MapPin, Pencil, Trash2, Image as ImageIcon, Save, AlertTriangle, Printer, FileSignature, TableProperties } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, ExternalLink, Filter, MapPin, Pencil, Trash2, Image as ImageIcon, Save, AlertTriangle, Printer, FileSignature, TableProperties, Download, Plus } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Dropdown, DateRangePicker, Modal, ImageLightbox, type LightboxImage } from '@/components/ui';
@@ -7,6 +8,8 @@ import { buildBeritaAcara, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSetting
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
 import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory } from '@/types';
+
+const InputLaporan = lazy(() => import('./InputLaporan'));
 
 type RekapItem = any;
 
@@ -22,7 +25,8 @@ const DEFAULT_FIELDS = [
 
 function getVal(it: RekapItem, key: string): string {
   if (!key) return '';
-  const v = it?.[key] ?? it?.[key.toLowerCase()] ?? it?.fields?.[key] ?? it?.parsed?.[key];
+  const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
+  const v = it?.[key] ?? it?.[key.toLowerCase()] ?? dv?.[key] ?? it?.fields?.[key] ?? it?.parsed?.[key];
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.join(', ');
   if (typeof v === 'object') return JSON.stringify(v);
@@ -47,6 +51,18 @@ export default function Rekap() {
   const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
   const [printJob, setPrintJob] = useState<{ build: (opt: PrintOptions) => PrintDoc | null; orientation: 'portrait'|'landscape' } | null>(null);
   const [printSet, setPrintSet] = useState<any>(DEFAULT_PRINT_SETTINGS);
+  const [exporting, setExporting] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    const sp = new URLSearchParams(location.search);
+    if (sp.get('buat') === '1') {
+      setShowCreate(true);
+      sp.delete('buat');
+      navigate({ pathname: '/rekap', search: sp.toString() ? `?${sp.toString()}` : '' }, { replace: true });
+    }
+  }, [location.search, navigate]);
 
   useEffect(() => { (async()=>{ try{ const r = await api<{success:true;categories:ReportCategory[];subcategories:ReportSubcategory[]}>(`/api/admin/categories`, { headers: authHeaders(token) }); setCats(r.categories); setSubs(r.subcategories); if(!isSuper && r.categories.length===1) setCatId(r.categories[0].id); }catch{}})(); }, []); // eslint-disable-line
   const loadPrintSet = async (fresh = false) => {
@@ -92,9 +108,21 @@ export default function Rekap() {
     if (!trashItem) return; setBusy(true); setErr(''); setMsg(''); setTrashItem(null);
     try {
       await api(`/api/admin/rekap/${trashItem.id}/trash`, { method: 'POST', headers: authHeaders(token) });
-      setMsg(`Laporan ${trashItem.reportId||''} dipindah ke Sampah (sheet SAMPAH + file Drive masuk Sampah Drive).`);
+      setMsg(`Laporan ${trashItem.reportId||''} dipindah ke Sampah (Firestore). File/folder Drive dicoba dipindahkan ke Sampah Drive.`);
       load();
     } catch(e:any){ setErr(e.message); } finally { setBusy(false); }
+  };
+  const exportSheet = async () => {
+    setExporting(true); setErr(''); setMsg('');
+    try {
+      const r = await api<any>('/api/admin/rekap/export-sheet', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ categoryId: catId || undefined, subcategoryId: subId || undefined, start: dateRange.start || undefined, end: dateRange.end || undefined }) });
+      if (r?.spreadsheetUrl) {
+        setMsg(`Ekspor Google Sheet berhasil (${r.total ?? 0} baris).`);
+        window.open(r.spreadsheetUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        setMsg('Ekspor selesai.');
+      }
+    } catch(e:any){ setErr(e.message); } finally { setExporting(false); }
   };
   const openPhotos = (it: RekapItem) => {
     const imgs: LightboxImage[] = (Array.isArray(it.photos) ? it.photos : []).map((p: any) => ({
@@ -129,6 +157,8 @@ export default function Rekap() {
           )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => setShowCreate(true)} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition"><Plus className="w-4 h-4"/>Buat Laporan</button>
+          <button onClick={exportSheet} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 px-4 py-2.5 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/30 disabled:opacity-50"><Download className={cn('w-4 h-4', exporting&&'animate-pulse')}/>{exporting ? 'Mengekspor…' : 'Ekspor ke Google Sheet'}</button>
           <button onClick={async () => { const ps = await loadPrintSet(true); setPrintJob({ orientation: 'landscape', build: (opt) => buildRekap(items, { catName: cats.find(c=>c.id===catId)?.name, subName: subs.find(s=>s.id===subId)?.name, start: dateRange.start, end: dateRange.end, scope: scopeNote || undefined }, ps, opt) }); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-sm"><Printer className="w-4 h-4"/>Cetak Rekap</button>
           <button onClick={load} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60"><RefreshCw className={cn('w-4 h-4', loading&&'animate-spin')}/>Muat Ulang</button>
         </div>
@@ -207,16 +237,23 @@ export default function Rekap() {
           <div className="sm:col-span-2"><TextArea label="Tindakan" value={editForm.tindakan||''} onChange={v=>setEditForm({...editForm,tindakan:v})} /></div>
           <div className="sm:col-span-2"><TextArea label="Keterangan" value={editForm.keterangan||''} onChange={v=>setEditForm({...editForm,keterangan:v})} rows={2} /></div>
         </div>
-        {editItem?.folderDrive && <div className="mt-3 text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a> · Disimpan ke rekap (Firestore) & disinkronkan ke kolom utama Sheet (best-effort).</div>}
+        {editItem?.folderDrive && <div className="mt-3 text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a> · Disimpan ke database Firestore (utama). Foto tetap di Google Drive.</div>}
       </Modal>
 
       <Modal open={!!trashItem} onClose={()=>setTrashItem(null)} title="Pindahkan ke Sampah" icon={<AlertTriangle className="w-4 h-4 text-amber-400"/>} size="sm"
         footer={<><button onClick={()=>setTrashItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button><button disabled={busy} onClick={doTrash} className="rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Pindahkan ke Sampah</button></>}>
-        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b>: baris dihapus dari sheet laporan (baris naik) dan dipindah ke sheet <code>SAMPAH - ...</code>; file/folder Drive masuk Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b> di Firestore. File/folder Drive (jika ada) akan dicoba dipindahkan ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
       </Modal>
 
       <ImageLightbox open={lb.open} images={lb.images} index={lb.index} onClose={()=>setLb(s=>({...s,open:false}))} onIndex={i=>setLb(s=>({...s,index:i}))} />
       <PrintPreviewModal open={!!printJob} onClose={()=>setPrintJob(null)} build={printJob?.build || (()=>null)} defaultOrientation={printJob?.orientation || 'portrait'} />
+
+      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Buat Laporan" icon={<Plus className="w-4 h-4 text-blue-400"/>} size="full"
+        footer={<button onClick={() => setShowCreate(false)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Tutup</button>}>
+        <Suspense fallback={<div className="py-10 text-center text-sm text-slate-500">Memuat formulir…</div>}>
+          <InputLaporan embedded onDone={() => { setShowCreate(false); load(); }} />
+        </Suspense>
+      </Modal>
     </div>
   );
 }

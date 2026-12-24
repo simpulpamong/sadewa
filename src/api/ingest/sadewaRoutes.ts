@@ -5,7 +5,7 @@ import {
 } from './parser/whatsapp/parser';
 import { parseDynamic, type DynamicFormatConfig } from './parser/dynamic/parse';
 import { uploadPhotoToDateFolder } from './googleDrive';
-import { saveReportWithPhotos, type PhotoLink } from './googleSheets';
+import { type PhotoLink } from './googleSheets';
 import { deleteDraft, getDraft } from './drafts';
 import { ApiError, assertImageDataUrl, checkRateLimit, clamp, ok, str, toError } from './http';
 import { resolveSubcategory, resolvedStorageConfig, writeRekap } from './dynamicConfig';
@@ -26,6 +26,7 @@ interface SadewaBody {
     draftId?: string | null;
     reportId?: string;
     idempotencyKey?: string;
+    alamat?: string;
     kategori?: string;
   };
 }
@@ -36,7 +37,7 @@ function responseMessage(laporan: string, photoCount: number, folderUrl?: string
   const photoText = folderUrl
     ? `*Dokumentasi (${photoCount} foto):*\n${folderUrl}`
     : `*Dokumentasi:* ${photoCount} foto (tautan folder belum tersedia)`;
-  return `${header}\n\n${body}\n\n${photoText}\n\nLaporan tersimpan di Google Drive dan Google Sheets.`;
+  return `${header}\n\n${body}\n\n${photoText}\n\nLaporan tersimpan di Google Drive dan database Firestore.`;
 }
 
 function normalizePhotoLinks(value: unknown): PhotoLink[] {
@@ -65,6 +66,7 @@ function describePhoto(photo: PhotoLink): string {
 
 async function generateReportId(req: Request, res: Response, body: SadewaBody) {
   const resolved = await resolveSubcategory(str(body.data?.kategori, 120) || 'kebakaran');
+  if (resolved.source === 'static' && !resolved.staticKey) throw new ApiError('Kategori/subkategori tidak dikenal.', 400, 'invalid_category');
   const storage = resolvedStorageConfig(resolved);
   const categoryCode = (storage.driveFolder || storage.reportSheet || 'LAPORAN').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 16) || 'LAPORAN';
   if (process.env.APPS_SCRIPT_URL) {
@@ -97,11 +99,14 @@ async function uploadFoto(req: Request, res: Response, body: SadewaBody) {
   const index = clamp(Number(body.data?.noFoto) || 1, 1, MAX_PHOTOS);
 
   const resolved = await resolveSubcategory(str(body.data?.kategori, 120) || 'kebakaran');
+  if (resolved.source === 'static' && !resolved.staticKey) throw new ApiError('Kategori/subkategori tidak dikenal.', 400, 'invalid_category');
   const storage = resolvedStorageConfig(resolved);
   const dynamicFormat = (resolved.subcategory as any)?.format as DynamicFormatConfig | undefined;
   const laporan = str(body.data?.laporan, MAX_TEXT);
-  const parsed = dynamicFormat?.fields?.length
-    ? parseDynamic(laporan, dynamicFormat).parsed
+  // Keep photo naming/date extraction in lockstep with submitLaporan: template-only
+  // dynamic formats must not silently fall back to the legacy parser.
+  const parsed = (dynamicFormat?.fields?.length || dynamicFormat?.template || resolved.source === 'dynamic')
+    ? parseDynamic(laporan, dynamicFormat || { fields: [], template: '' }).parsed
     : parseReport(laporan);
   const reportDate = parseIndonesianDate((parsed as any).tanggal) ?? new Date();
 
@@ -133,6 +138,7 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   if (!laporan) throw new ApiError('Teks laporan wajib diisi.', 400, 'empty_report');
 
   const resolved = await resolveSubcategory(str(body.data?.kategori, 120) || 'kebakaran');
+  if (resolved.source === 'static' && !resolved.staticKey) throw new ApiError('Kategori/subkategori tidak dikenal.', 400, 'invalid_category');
   const storage = resolvedStorageConfig(resolved);
   const format = ((resolved.subcategory as any)?.format || {}) as DynamicFormatConfig;
   const useDynamic = Array.isArray(format.fields) && format.fields.length > 0;
@@ -157,45 +163,36 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   const categoryCode = storage.reportSheet.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 16) || 'LAPORAN';
   const submitDate = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
-  const reportId = str(body.data?.reportId, 100) || `SLK-${categoryCode}-01/${pad(submitDate.getDate())}${pad(submitDate.getMonth() + 1)}${submitDate.getFullYear()}`;
+  // ID dari client hanya boleh menjadi referensi/idempotency key; ID final selalu dibuat server-side.
+  // Ini mencegah overwrite laporan lain melalui document ID yang dipalsukan.
+  const reportId = `SLK-${categoryCode}-${submitDate.getTime()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
   const isLegacySlug = resolved.staticKey === 'kebakaran' || resolved.staticKey === 'odnk';
   const useFormatColumns = Boolean(resolved.source === 'dynamic' && format.fields?.length && (storage.spreadsheetId || !isLegacySlug));
   const formatFields = useFormatColumns ? format.fields!.map((f: any) => ({ key: String(f.key), label: String(f.label || f.key) })) : undefined;
-
-  await saveReportWithPhotos(
-    { parsed, photos: links, folderUrl, kategori: body.data?.kategori, rawText: laporan, reportId },
-    links.map((photo) => ({
-      idLaporan: reportId, kategori: body.data?.kategori, tanggal: parsed.tanggal,
-      danru: parsed.namaDanru || parsed.danru || parsed.pelapor || '-',
-      namaFile: photo.namaFile, source: photo.source || 'camera', meta: photo.meta,
-      linkDrive: photo.link, fileId: photo.fileId, folderId: photo.folderId, folderUrl: photo.folderUrl || folderUrl,
-      fallbackLat: parsed.latitude ? Number(parsed.latitude) : undefined,
-      fallbackLng: parsed.longitude ? Number(parsed.longitude) : undefined,
-      ket: describePhoto(photo),
-    })),
-    (resolved.source === 'dynamic')
-      ? { reportSheet: storage.reportSheet, photoSheet: storage.photoSheet, narrativeSheet: storage.narrativeSheet, spreadsheetId: storage.spreadsheetId, formatFields, displayName: storage.displayName }
-      : undefined,
-  );
+  const dynamicValues = (parsed as any)?.dynamic && typeof (parsed as any).dynamic === 'object' ? (parsed as any).dynamic : undefined;
 
   const photoWithGps = links.find((p) => p.meta?.hasGps && Number.isFinite(p.meta?.lat) && Number.isFinite(p.meta?.lng));
   const lat = photoWithGps?.meta?.lat ?? (Number.isFinite(Number(parsed.latitude)) ? Number(parsed.latitude) : null);
   const lng = photoWithGps?.meta?.lng ?? (Number.isFinite(Number(parsed.longitude)) ? Number(parsed.longitude) : null);
   const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
-  const alamatFoto = (photoWithGps?.meta as any)?.address || null;
+  const alamatFoto = (photoWithGps?.meta as any)?.address
+    || (links.find((p) => (p.meta as any)?.address)?.meta as any)?.address
+    || str(body.data?.alamat, 500)
+    || null;
   const waktuFoto = photoWithGps?.meta?.datetime || null;
   await writeRekap({
     reportId, categoryId: (resolved as any).category?.id, subcategoryId: (resolved as any).subcategory?.id,
-    categoryName: storage.displayName, subcategoryName: (resolved as any).subcategory?.name || storage.displayName,
+    categoryName: (resolved as any).category?.name || storage.displayName, subcategoryName: (resolved as any).subcategory?.name || storage.displayName,
     waktuSubmit: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
     tanggal: parsed.tanggal, lokasi: parsed.lokasi, pelapor: parsed.yangMelaporkan || parsed.namaDanru || parsed.danru,
     kronologi: parsed.kronologi, tindakan: parsed.tindakan, keterangan: parsed.keterangan, status: 'TERSIMPAN',
     folderDrive: folderUrl, folderId: links[0]?.folderId, jumlahFoto: links.length,
-    photos: links.map(p => ({ link: p.link, namaFile: p.namaFile, fileId: p.fileId, folderId: p.folderId, source: p.source })),
+    photos: links.map(p => ({ link: p.link, namaFile: p.namaFile, fileId: p.fileId, folderId: p.folderId, source: p.source, meta: p.meta || null })),
     rawText: laporan.slice(0, 15000),
     sheetNames: (resolved.source === 'dynamic') ? { reportSheet: storage.reportSheet, photoSheet: storage.photoSheet, narrativeSheet: storage.narrativeSheet, spreadsheetId: storage.spreadsheetId } : undefined,
     lat, lng, hasGps, alamatFoto, waktuFoto, googleMaps: parsed.googleMaps || (hasGps ? `https://www.google.com/maps?q=${lat},${lng}` : null),
+    parsed, dynamicValues, formatFields, formatVersion: (format as any)?.version ?? null,
   } as any);
 
   let draftRemoved = false;
@@ -206,7 +203,7 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   }
 
   return ok(res, {
-    jumlahFoto: links.length, draftRemoved,
+    reportId, jumlahFoto: links.length, draftRemoved,
     ringkasan: { lokasi: parsed.lokasi, hari: parsed.hari, tanggal: parsed.tanggal, danru: parsed.danru, namaDanru: parsed.namaDanru },
     whatsapp: { message: responseMessage(laporan, links.length, folderUrl), folderUrl, ready: true },
   });

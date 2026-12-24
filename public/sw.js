@@ -3,7 +3,7 @@
  * /api/**: tidak di-cache. Aset statis: stale-while-revalidate ringan.
  */
 const CACHE = 'sadewa-admin-v1.0.0';
-const PRECACHE = ['/assets/sadewa-favicon.svg'];
+const PRECACHE = ['/assets/sadewa.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

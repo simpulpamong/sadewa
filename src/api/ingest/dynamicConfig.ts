@@ -48,10 +48,13 @@ export async function resolveSubcategory(slugOrId?: string) {
     const cat = dyn.categories.find(c => c.id === found.categoryId);
     return { source: 'dynamic' as const, category: cat, subcategory: found, staticKey: (found.slug === 'odnk' ? 'odnk' : found.slug === 'kebakaran' ? 'kebakaran' : null) };
   }
-  // static fallback (hanya bila Firestore belum terkonfigurasi/kosong). Jangan paksa default kebakaran untuk slug tak dikenal.
-  if (key === 'odnk' || key === 'non-kebakaran' || key === 'kebakaran') {
-    const sk = resolveStatic(key === 'odnk' || key === 'non-kebakaran' ? 'odnk' : 'kebakaran');
-    return { source: 'static' as const, category: undefined, subcategory: undefined, staticKey: sk };
+  // Fallback statis HANYA saat Firestore belum dikonfigurasi (mode legacy/dev).
+  // Saat Firestore aktif, slug tak dikenal harus ditolak agar tidak mem-bypass RBAC scope.
+  if (!adminReady()) {
+    if (key === 'odnk' || key === 'non-kebakaran' || key === 'kebakaran') {
+      const sk = resolveStatic(key === 'odnk' || key === 'non-kebakaran' ? 'odnk' : 'kebakaran');
+      return { source: 'static' as const, category: undefined, subcategory: undefined, staticKey: sk };
+    }
   }
   return { source: 'static' as const, category: undefined, subcategory: undefined, staticKey: null as any };
 }
@@ -90,7 +93,7 @@ function stripUndefined(obj: any): any {
 }
 
 export async function writeRekap(entry: Record<string, any>) {
-  if (!adminReady()) return;
+  if (!adminReady()) throw new Error('Database laporan belum siap.');
   try {
     const db = getFirestore();
     const rid = String(entry?.reportId || '').trim();
@@ -106,5 +109,8 @@ export async function writeRekap(entry: Record<string, any>) {
       await db.collection('sadewa_reports').add({ ...data, createdAt: Date.now() });
     }
   }
-  catch (e) { console.warn('[rekap] gagal simpan:', (e as Error).message); }
+  catch (e) {
+    console.warn('[rekap] gagal simpan:', (e as Error).message);
+    throw new Error('Laporan gagal disimpan ke database. Silakan coba lagi.');
+  }
 }

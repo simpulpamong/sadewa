@@ -130,7 +130,11 @@ function splitSections(raw: string): Record<string, string> {
 
 /** Rapikan satu baris: spasi, tanda baca di awal/akhir. "-" saja = kosong. */
 function tidy(line: string, keepDot = false): string {
-  let v = line.replace(/\s+/g, ' ').replace(/^[\s.:;,\-–—]+/, '').replace(/[\s;,]+$/, '');
+  let v = line
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.:;,–—]+/, '')
+    .replace(/^-(?!\d)/, '') // strip leading dash/bullet but keep negative numbers
+    .replace(/[\s;,]+$/, '');
   if (!keepDot) v = v.replace(/[\s.]+$/, '');
   return v.trim();
 }
@@ -185,46 +189,59 @@ function normalizeTime(value: string): string {
 function parseGps(value: string): { latitude: string; longitude: string } {
   let raw = String(value || '').replace(/[°º⁰]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!raw) return { latitude: '', longitude: '' };
-  raw = raw
-    .replace(/(\d)\s*[.,]\s+(\d)/g, '$1.$2')
-    .replace(/(\d)\s+([.,])\s*(\d)/g, '$1$2$3')
-    .replace(/([.,]\d+)\s+(\d)/g, '$1$2')
-    // "111 468440" -> "111.468440" (koordinat tanpa titik desimal)
-    .replace(/\b(\d{2,3})\s+(\d{5,7})\b/g, '$1.$2')
-    // "787473" (6-7 digit menempel, lat/lng Indonesia tanpa desimal) -> sisipkan titik setelah digit awal yang masuk akal
-    .replace(/(^|[^0-9.])(-?)(\d)(\d{5,7})\b(?=\s*[NSns,;\s\/]|$)/g, (_m, p, sign, a, b) => `${p}${sign}${a}.${b}`)
-    // "7-961167" -> "7.961167" (salah ketik pemisah desimal)
-    .replace(/(\d)-(\d{4,7})\b/g, '$1.$2');
-  // normalize direction markers: keep space before direction but remove stray dots/spaces around
-  raw = raw
-    .replace(/([0-9])\s*([NSns])\b/g, '$1 $2')
-    .replace(/([0-9])\s*([EWew])\b/g, '$1 $2')
-    .replace(/\b([NSns])\s*[.,]\s*/g, '$1 ')
-    .replace(/\b([EWew])\s*[.,]\s*/g, '$1 ')
-    .replace(/([.,])\s*([EWew])\b/g, ' $2');
 
+  const isValid = (latS: string, lngS: string) => isValidCoord(latS, lngS);
+  const norm = (s: string) => s.replace(',', '.').replace(/^\+/, '');
+
+  // 1) Explicit direction markers (most reliable): 7.86 S, 111.46 E
   const mDir = /([-+]?\d+(?:[.,]\d+)?)\s*([NSns])\s*[,;\s/]+\s*([-+]?\d+(?:[.,]\d+)?)\s*[\s.,;/]*([EWew])\b/.exec(raw);
   if (mDir) {
-    let lat = mDir[1].replace(',', '.').replace(/^\+/, '');
-    let lng = mDir[3].replace(',', '.').replace(/^\+/, '');
+    let lat = norm(mDir[1]); let lng = norm(mDir[3]);
     if (/s/i.test(mDir[2]) && !lat.startsWith('-')) lat = `-${lat}`;
     if (/w/i.test(mDir[4]) && !lng.startsWith('-')) lng = `-${lng}`;
-    if (isValidCoord(lat, lng)) return { latitude: lat, longitude: lng };
+    if (isValid(lat, lng)) return { latitude: lat, longitude: lng };
   }
 
-  const pairRe = /([-+]?\d+(?:[.,]\d+)?)\s*[,;\s/]+\s*([-+]?\d+(?:[.,]\d+)?)/g;
+  // 2) Comma-decimal Indonesian style: "-7,8486004, 111,4169136" (two numbers, each with single comma-decimal, separated by comma+space or semicolon)
+  const commaDec = raw.match(/([-+]?\d{1,3}),(\d{3,})\s*[,;]\s*([-+]?\d{1,3}),(\d{3,})/);
+  if (commaDec) {
+    const lat = `${commaDec[1].replace(/^\+/, '')}.${commaDec[2]}`;
+    const lng = `${commaDec[3].replace(/^\+/, '')}.${commaDec[4]}`;
+    if (isValid(lat, lng)) return { latitude: lat, longitude: lng };
+  }
+
+  // 3) Standard dot-decimal pairs: "-7.8486004, 111.4169136" or "-7.8486004 111.4169136"
+  const dotPairRe = /([-+]?\d{1,3}\.\d+)\s*[,;\s/]+\s*([-+]?\d{1,3}\.\d+)/g;
+  let dp: RegExpExecArray | null;
+  while ((dp = dotPairRe.exec(raw))) {
+    const lat = dp[1].replace(/^\+/, ''); const lng = dp[2].replace(/^\+/, '');
+    if (isValid(lat, lng)) return { latitude: lat, longitude: lng };
+  }
+
+  // 4) Space/comma/semicolon separated pairs with mixed decimals (normalize comma->dot in numbers only when unambiguous)
+  const normalized = raw
+    .replace(/(\d)-(\d{4,7})\b/g, '$1.$2') // "7-961167" -> "7.961167"
+    .replace(/\b(\d{1,3})\s+(\d{5,7})\b/g, '$1.$2'); // "111 468440" -> "111.468440"
+  const pairRe = /([-+]?\d{1,3}(?:[.,]\d+)?)\s*[,;\s/]+\s*([-+]?\d{1,3}(?:[.,]\d+)?)/g;
   let pair: RegExpExecArray | null;
-  while ((pair = pairRe.exec(raw))) {
-    const lat = pair[1].replace(',', '.').replace(/^\+/, '');
-    const lng = pair[2].replace(',', '.').replace(/^\+/, '');
-    if (isValidCoord(lat, lng)) return { latitude: lat, longitude: lng };
+  while ((pair = pairRe.exec(normalized))) {
+    const lat = norm(pair[1]); const lng = norm(pair[2]);
+    if (isValid(lat, lng)) return { latitude: lat, longitude: lng };
   }
 
-  const nums = raw.match(/-?\d{1,3}[.,]\d{3,}/g) || [];
+  // 5) Fallback: extract all decimal-like numbers and try adjacent pairs
+  const nums = normalized.match(/-?\d{1,3}[.,]\d{3,}/g) || [];
   for (let i = 0; i + 1 < nums.length; i++) {
-    const lat = nums[i].replace(',', '.');
-    const lng = nums[i + 1].replace(',', '.');
-    if (isValidCoord(lat, lng)) return { latitude: lat, longitude: lng };
+    const lat = norm(nums[i]); const lng = norm(nums[i + 1]);
+    if (isValid(lat, lng)) return { latitude: lat, longitude: lng };
+  }
+  // glued digits "787473" (Indonesia lat/lng without decimal) — only if clearly coord-like with direction context
+  const glued = /(^|[^0-9.])(-?)([0-8])(\d{5,7})\b/.exec(normalized);
+  const glued2 = /(^|[^0-9.])(-?)(1[01]\d|[1-9]\d)(\d{5,7})\b/.exec(normalized);
+  if (glued && glued2) {
+    const lat = `${glued[2]}${glued[3]}.${glued[4]}`;
+    const lng = `${glued2[2]}${glued2[3]}.${glued2[4]}`;
+    if (isValid(lat, lng)) return { latitude: lat, longitude: lng };
   }
   return { latitude: '', longitude: '' };
 }
@@ -292,15 +309,19 @@ export function parseReport(rawText: string): ParsedReport {
   }).map((l) => l.replace(/[()]/g, '').trim()).filter(Boolean);
   if (!jumlahArmada && armadaRest.length) jumlahArmada = String(armadaRest.length);
 
-  // Yang melaporkan: "SARJUNO, S. Sos Komandan Regu C Satpol PP Ponorogo."
+  // Yang melaporkan: "SARJUNO, S. Sos Komandan Regu C Satpol PP Ponorogo." / "Ndanru regu B Damkar Ponorogo."
   const melaporkan = single(sec.melaporkan, true);
-  const cm = /^(.*?)\s*Komandan\s+Regu\s+([A-Za-z])\b/i.exec(melaporkan);
+  const melaporkanBlock = linesOf(sec.melaporkan, true).join(' ');
+  const cm = /^(.*?)\s*(?:Komandan|Danru|Ndanru|Ndanru\s+Regu|Dandru)\s+(?:Regu\s+)?([A-Za-z])\b/i.exec(melaporkan)
+    || /^(.*?)\s*(?:Komandan|Danru|Ndanru|Dandru)\b.*?\bRegu\s+([A-Za-z])\b/i.exec(melaporkanBlock);
   const namaDanru = cm ? tidy(cm[1], true) : tidy(linesOf(sec.melaporkan, true)[0] || '', true);
   const reguLetter = cm?.[2]
-    || /\bRegu\s+([A-Z])\b/.exec(`${single(sec.personil)} ${single(sec.rincian)}`)?.[1]
+    || /\b(?:Komandan|Danru|Ndanru|Dandru)\s+(?:Regu\s+)?([A-Za-z])\b/i.exec(melaporkanBlock)?.[1]
+    || /\bRegu\s+([A-Z])\b/.exec(`${single(sec.personil)} ${single(sec.rincian)} ${melaporkanBlock}`)?.[1]
     || /\bRegu\s+([A-Z])\s+(?:Damkar|Satpol\s+PP)/i.exec(plain)?.[1]
+    || /\bNdanru\s+([A-Za-z0-9]+)\b/i.exec(melaporkanBlock)?.[1]
     || '';
-  const danru = reguLetter ? `Regu ${reguLetter.toUpperCase()}` : '';
+  const danru = reguLetter ? ( /^\d+$/.test(reguLetter) ? `Ndanru ${reguLetter}` : `Regu ${reguLetter.toUpperCase()}` ) : '';
 
   const objek = single(sec.objek) || single(sec.header);
   const pelapor = single(sec.pelapor);

@@ -89,7 +89,7 @@ function uid() { return `ph-${Date.now().toString(36)}-${Math.random().toString(
 function parseCoord(v: string): number | null { const n = Number(String(v || '').trim().replace(',', '.')); return Number.isFinite(n) ? n : null; }
 function esc(s: string) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-export default function InputLaporan() {
+export default function InputLaporan({ onDone, embedded = false }: { onDone?: () => void; embedded?: boolean } = {}) {
   const { token, user } = useAuth();
   const dialog = useDialog();
   const isSuper = user?.role === 'superadmin';
@@ -243,14 +243,20 @@ export default function InputLaporan() {
     catch { dialog.toast('Clipboard tidak tersedia.', 'warning'); }
   };
 
-  const metaOf = (ph: LocalPhoto) => ({
-    hasGps: !!ph.exif?.gps,
-    lat: ph.exif?.gps?.lat ?? null,
-    lng: ph.exif?.gps?.lng ?? null,
-    datetime: ph.exif ? formatExifTime(ph.exif) : null,
-    address: ph.exifAddr?.full || null,
-    source: ph.source,
-  });
+  const metaOf = (ph: LocalPhoto) => {
+    // Manual coordinates are also used by the watermark; preserve the same
+    // effective location in Drive metadata and the Firestore report.
+    const gps = ph.exif?.gps || manualGps;
+    return {
+      hasGps: !!gps,
+      lat: gps?.lat ?? null,
+      lng: gps?.lng ?? null,
+      gpsSource: ph.exif?.gps ? 'exif' : (manualGps ? 'manual' : null),
+      datetime: ph.exif ? formatExifTime(ph.exif) : null,
+      address: ph.exifAddr?.full || (manualGps ? fallbackAddress : null),
+      source: ph.source,
+    };
+  };
 
   const submit = async () => {
     if (!sub || !cat) return dialog.toast('Pilih kategori dan subkategori terlebih dahulu.', 'warning');
@@ -294,12 +300,13 @@ export default function InputLaporan() {
         tone: 'success',
         message: (
           <div className="text-sm leading-relaxed space-y-2">
-            <div><b>{reportId}</b> tersimpan. {ready.length} foto terunggah.{subRes?.draftRemoved ? ' Draft server ikut dihapus.' : ''}</div>
+            <div><b>{subRes?.reportId || reportId}</b> tersimpan. {ready.length} foto terunggah.{subRes?.draftRemoved ? ' Draft server ikut dihapus.' : ''}</div>
             {waUrl ? <a href={waUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-sm font-bold">Bagikan ke WhatsApp</a> : null}
           </div>
         ),
       } as any);
       setText(''); setPhotos([]); setActiveDraftId(null);
+      if (onDone) onDone();
     } catch (e: any) {
       dialog.alert({ title: 'Gagal Mengirim', message: e?.message || 'Terjadi kesalahan saat mengirim laporan. Data di perangkat masih aman, silakan coba lagi.', tone: 'danger' } as any);
     } finally { setBusy(false); setProgress(''); }
@@ -414,10 +421,12 @@ export default function InputLaporan() {
     <div className="space-y-5">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-800 dark:text-white">Input Laporan</h2>
-            <p className="text-sm text-slate-500 mt-0.5">Paritas Sadewa (mandiri): foto EXIF/GPS, geocoding cepat, watermark+QR (kategori), lokasi manual, OCR galeri, checklist format dinamis, draft, dan kirim native ke Drive/Sheet/Rekap.</p>
-          </div>
+          {!embedded && (
+            <div>
+              <h2 className="text-lg font-bold text-slate-800 dark:text-white">Input Laporan</h2>
+              <p className="text-sm text-slate-500 mt-0.5">Paritas Sadewa (mandiri): foto EXIF/GPS, geocoding cepat, watermark+QR (kategori), lokasi manual, OCR galeri, checklist format dinamis, draft, dan kirim native ke Drive & Firestore (database utama).</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={openDrafts} disabled={busy} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 relative">
               <FolderOpen className="w-4 h-4"/>Draft
@@ -470,7 +479,7 @@ export default function InputLaporan() {
                 <Switch checked={wmGal} onChange={setWmGal} label="Watermark galeri" size="sm" />
                 <Switch checked={ocrGal} onChange={setOcrGal} label="OCR lokasi galeri (tanpa EXIF)" size="sm" />
               </div>
-              <p className="text-[11px] text-slate-500">Lokasi manual dipakai sebagai fallback pada foto galeri/foto tanpa GPS (watermark/QR). Paritas Sadewa.</p>
+              <p className="text-[11px] text-slate-500">Gunakan lokasi manual sebagai fallback bila foto tidak memiliki GPS.</p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {([['jalan','Jalan/Gang'],['nodukuh','No/Dukuh'],['desa','Desa/Kelurahan'],['kec','Kecamatan'],['kab','Kabupaten'],['prov','Provinsi']] as const).map(([k,label]) => (
                   <label key={k} className="text-xs">
@@ -520,7 +529,7 @@ export default function InputLaporan() {
                   </div>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] text-slate-500">Terdeteksi otomatis (toleran variasi label/waktu `11 .22`, GPS spasi). Parser menyesuaikan format subkategori.</p>
+              <p className="mt-2 text-[11px] text-slate-500">Kelengkapan terdeteksi otomatis sesuai format subkategori.</p>
             </div>
           )}
         </div>
@@ -537,7 +546,7 @@ export default function InputLaporan() {
               <button type="button" onClick={() => camRef.current?.click()} disabled={busy || !sub || photos.length >= MAX_PHOTOS} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-3.5 py-2 text-sm font-semibold"><Camera className="w-4 h-4"/>Kamera</button>
               <button type="button" onClick={() => galRef.current?.click()} disabled={busy || !sub || photos.length >= MAX_PHOTOS} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"><ImagePlus className="w-4 h-4"/>Galeri</button>
             </div>
-            {!sub && <p className="mt-2 text-xs text-amber-500">Pilih subkategori dulu agar watermark/kategori/format sesuai.</p>}
+            {!sub && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">Pilih subkategori terlebih dahulu sebelum menambah foto.</p>}
             <div className="mt-3 space-y-2 max-h-[460px] overflow-y-auto custom-scrollbar pr-1">
               {photos.map((ph, i) => (
                 <div key={ph.id}
@@ -569,16 +578,16 @@ export default function InputLaporan() {
                   </div>
                 </div>
               ))}
-              {!photos.length && <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-sm text-slate-500"><ImageIcon className="w-7 h-7 mx-auto mb-2 text-slate-300 dark:text-slate-600"/>Belum ada foto. Kamera disarankan agar GPS/watermark/lokasi akurat. Foto bisa diurut (drag/geser atau tombol naik-turun).</div>}
+              {!photos.length && <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-sm text-slate-500"><ImageIcon className="w-7 h-7 mx-auto mb-2 text-slate-300 dark:text-slate-600"/>Belum ada foto. Tambah foto dari kamera atau galeri, lalu urutkan jika perlu.</div>}
             </div>
           </div>
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5">
             <button type="button" onClick={submit} disabled={busy || !sub || !text.trim() || !readyCount || processingCount > 0}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-3 text-sm font-bold shadow-sm">
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0b63b6] hover:bg-[#0a579f] disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-3 text-sm font-bold shadow-sm">
               {busy ? <><Loader2 className="w-4 h-4 animate-spin"/>{progress || 'Memproses...'}</> : <><Send className="w-4 h-4"/>Kirim Laporan</>}
             </button>
-            <p className="mt-2 text-[11px] text-slate-500 text-center">Mandiri (native admin): generate ID → upload Drive → simpan Sheet/Rekap. Pastikan env Google/Firebase/Apps Script/Cloudinary (draft) di deploy admin.</p>
+            <p className="mt-2 text-[11px] text-slate-500 text-center">Pastikan kategori, teks laporan, dan foto sudah lengkap sebelum mengirim.</p>
           </div>
         </div>
       </div>

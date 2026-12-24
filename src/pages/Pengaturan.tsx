@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Users, Link2, Loader2, XCircle } from 'lucide-react';
+import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Users, Link2, Loader2, XCircle, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Modal, Switch, useDialog } from '@/components/ui';
@@ -40,6 +40,9 @@ export default function Pengaturan() {
   const [pmsg, setPmsg] = useState<{ok:boolean;text:string}|null>(null);
   const [pbusy, setPbusy] = useState(false);
 
+  // edit profil modal
+  const [profileOpen, setProfileOpen] = useState(false);
+
   // cetak
   const [ps, setPs] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const [cmsg, setCmsg] = useState<{ok:boolean;text:string}|null>(null);
@@ -73,10 +76,12 @@ export default function Pengaturan() {
       await api('/api/auth/me', { method:'PUT', headers: authHeaders(token), body: JSON.stringify({ displayName }) });
       try { await refresh(); } catch {}
       setMsg({ok:true,text:'Profil berhasil diperbarui.'}); dialog.toast('Profil diperbarui.', 'success');
+      setProfileOpen(false);
     } catch(e:any){ setMsg({ok:false,text:e.message||'Gagal memperbarui profil.'}); }
     finally { setBusy(false); }
   };
 
+  const openProfileEdit = () => { setMsg(null); setDisplayName((user as any)?.displayName || user?.username || ''); setProfileOpen(true); };
   const openPw = () => { setPmsg(null); setCur(''); setNpw(''); setRep(''); setShow({c:false,n:false,r:false}); setPwOpen(true); };
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault(); setPmsg(null);
@@ -201,31 +206,61 @@ export default function Pengaturan() {
       </div>
 
       {tab === 'profil' && (
-        <div className="grid lg:grid-cols-[1.1fr,.9fr] gap-5">
-          <Card>
+        <div className="grid lg:grid-cols-[1.15fr,.85fr] gap-5">
+          <Card className="overflow-hidden">
             <CardHead title="Profil Saya" desc="Informasi identitas akun yang digunakan pada sesi admin." />
-            <form onSubmit={saveProfile} className="p-5 space-y-4">
+            <div className="p-5 sm:p-6 space-y-5">
               {msg && <Notice ok={msg.ok} text={msg.text} />}
-              <div className="grid sm:grid-cols-2 gap-4">
-                <Inp label="Nama Lengkap / Tampilan" value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="Nama yang ditampilkan" />
-                <Inp label="Username" value={user?.username||''} disabled className="opacity-70 cursor-not-allowed" />
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className={cn('w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 text-xl font-extrabold text-white shadow-sm', isSuper ? 'bg-gradient-to-br from-violet-500 to-indigo-600' : 'bg-gradient-to-br from-blue-500 to-blue-700')}>
+                  {((user as any)?.displayName || user?.username || 'A').trim().split(/\s+/).slice(0,2).map((s:string)=>s[0]?.toUpperCase()||'').join('') || 'A'}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg font-extrabold text-slate-800 dark:text-slate-100 truncate">{(user as any)?.displayName || user?.username || '-'}</div>
+                  <div className="text-sm text-slate-500 truncate">@{user?.username || '-'}</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide', isSuper ? 'bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300')}>
+                      <Shield className="w-3 h-3" />{isSuper ? 'Superadmin' : 'Admin'}
+                    </span>
+                    <span className="text-xs text-slate-500">{roleLabel}</span>
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-end"><button disabled={busy} type="submit" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold px-4 py-2.5 text-sm shadow-sm"><Save className="w-4 h-4"/>{busy?'Menyimpan…':'Simpan Profil'}</button></div>
-            </form>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/30 p-4">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Nama Lengkap / Tampilan</div>
+                  <div className="mt-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">{(user as any)?.displayName || '-'}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/30 p-4">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Username</div>
+                  <div className="mt-1.5 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">@{user?.username || '-'}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button type="button" onClick={openProfileEdit} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2.5 text-sm shadow-sm transition">
+                  <Pencil className="w-4 h-4" />Edit Profil
+                </button>
+                <button type="button" onClick={openPw} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition">
+                  <KeyRound className="w-4 h-4 text-slate-500" />Ubah Password
+                </button>
+              </div>
+            </div>
           </Card>
+
           <Card>
-            <CardHead title="Informasi Akun" desc="Detail akses dan peran Anda." />
+            <CardHead title="Informasi Akun" desc="Detail akses dan keamanan akun Anda." />
             <div className="p-5 space-y-3 text-sm">
               {[['Username', `@${user?.username||'-'}`], ['Nama', (user as any)?.displayName || user?.username || '-'], ['Peran', isSuper?'Superadmin':'Admin'], ['Cakupan', roleLabel]].map(([k,v])=>(
-                <div key={String(k)} className="flex items-start justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800/80 last:border-0"><span className="text-slate-500 shrink-0">{k}</span><span className="font-semibold text-slate-700 dark:text-slate-200 text-right">{v}</span></div>
+                <div key={String(k)} className="flex items-start justify-between gap-4 py-2.5 border-b border-slate-100 dark:border-slate-800/80 last:border-0">
+                  <span className="text-slate-500 shrink-0">{k}</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200 text-right">{v}</span>
+                </div>
               ))}
               <div className={cn('mt-2 rounded-xl border px-3.5 py-3 text-xs flex items-start gap-2', isSuper?'border-violet-200 dark:border-violet-900/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300':'border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300')}>
-                <Shield className="w-4 h-4 shrink-0 mt-0.5"/><span>{isSuper ? 'Akses penuh ke seluruh fitur.' : 'Akses sesuai scope kategori.'}</span>
-              </div>
-              <div className="pt-2">
-                <button type="button" onClick={openPw} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition">
-                  <KeyRound className="w-4 h-4 text-slate-500"/>Ubah Password
-                </button>
+                <Shield className="w-4 h-4 shrink-0 mt-0.5"/><span>{isSuper ? 'Akses penuh ke seluruh fitur dan pengelolaan pengguna.' : 'Akses dibatasi sesuai scope kategori yang diberikan superadmin.'}</span>
               </div>
             </div>
           </Card>
@@ -300,7 +335,7 @@ export default function Pengaturan() {
             <CardHead title="Tentang Sistem" desc="SADEWA — Sistem Aksi dan Evaluasi Praja Wibawa." />
             <div className="p-5">
               <div className="flex items-center gap-4 mb-4">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 border border-blue-500/30 flex items-center justify-center shadow-sm"><img src="/assets/sadewa-white.svg" alt="SADEWA" className="w-8 h-8 object-contain" /></div>
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 border border-blue-500/30 flex items-center justify-center shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="w-8 h-8 object-contain" /></div>
                 <div><div className="font-extrabold text-slate-800 dark:text-slate-100">SADEWA Admin</div><div className="text-sm text-slate-500">Satuan Polisi Pamong Praja<br/>Kabupaten Ponorogo</div></div>
               </div>
               <div className="space-y-0 text-sm">{[['Aplikasi','SADEWA Admin Workspace'],['Instansi','Satpol PP Kabupaten Ponorogo'],['Mode','Produksi (integrasi penuh)'],['Sesi','Berbasis token (role & scope)']].map(([k,v])=>(<div key={String(k)} className="flex justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800/80 last:border-0"><span className="text-slate-500">{k}</span><span className="font-semibold text-slate-700 dark:text-slate-200 text-right">{v}</span></div>))}</div>
@@ -310,10 +345,10 @@ export default function Pengaturan() {
             <CardHead title="Integrasi & Modul" desc="Komponen yang terhubung (dinamis, app-driven)." />
             <div className="p-5 grid sm:grid-cols-2 gap-2.5">
               {[
-                {i:Server,t:'Firestore',d:'SOT: kategori, format/parser, rekap, pengguna, pengaturan cetak'},
-                {i:Server,t:'Google Sheets',d:'Laporan per kategori (spreadsheet terpisah)'},
-                {i:Server,t:'Server',d:'Google Drive file manager (API v3) per kategori'},
-                {i:Server,t:'Apps Script',d:'Executor app-driven (rekap/sampah/sheet)'},
+                {i:Server,t:'Firestore',d:'Database utama: kategori, format/parser, rekap laporan, pengguna, pengaturan'},
+                {i:Server,t:'Google Drive',d:'Penyimpanan foto & folder dokumentasi (Drive API v3)'},
+                {i:Server,t:'Google Sheets',d:'Ekspor rekap/backup (opsional, dibuat dari Firestore)'},
+                {i:Server,t:'Apps Script',d:'Opsional untuk integrasi eksternal/legacy'},
                 {i:Palette,t:'Peta',d:'Titik GPS/EXIF (Leaflet, modal + Google Maps)'},
                 {i:Shield,t:'Akses',d:'Superadmin & Admin (scope kategori)'},
               ].map(x=>{ const I=x.i; return <div key={x.t} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex gap-3"><span className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-slate-500"><I className="w-4 h-4"/></span><div><div className="text-sm font-semibold text-slate-700 dark:text-slate-200">{x.t}</div><div className="text-[11px] text-slate-500 leading-snug mt-0.5">{x.d}</div></div></div>; })}
@@ -321,6 +356,19 @@ export default function Pengaturan() {
           </Card>
         </div>
       )}
+
+      <Modal open={profileOpen} onClose={() => !busy && setProfileOpen(false)} title="Edit Profil" icon={<Pencil className="w-4 h-4 text-blue-400" />} size="md"
+        footer={<>
+          <button type="button" onClick={() => setProfileOpen(false)} disabled={busy} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">Batal</button>
+          <button type="submit" form="profile-form" disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold px-4 py-2 text-sm shadow-sm"><Save className="w-4 h-4" />{busy ? 'Menyimpan…' : 'Simpan Profil'}</button>
+        </>}>
+        <form id="profile-form" onSubmit={saveProfile} className="space-y-4">
+          {msg && <Notice ok={msg.ok} text={msg.text} />}
+          <Inp label="Nama Lengkap / Tampilan" value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Nama yang ditampilkan" />
+          <Inp label="Username" value={user?.username || ''} disabled className="opacity-70 cursor-not-allowed" />
+          <p className="text-[11px] text-slate-500">Username tidak dapat diubah dari halaman ini.</p>
+        </form>
+      </Modal>
 
       <Modal open={pwOpen} onClose={()=>!pbusy && setPwOpen(false)} title="Ubah Password" icon={<KeyRound className="w-4 h-4 text-blue-400"/>} size="sm"
         footer={<><button type="button" onClick={()=>setPwOpen(false)} disabled={pbusy} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">Batal</button><button type="submit" form="pw-form" disabled={pbusy} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold px-4 py-2 text-sm"><KeyRound className="w-4 h-4"/>{pbusy?'Memproses…':'Simpan Password'}</button></>}>
