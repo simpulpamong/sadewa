@@ -623,11 +623,12 @@ body { color: var(--app-fg); background: var(--shell-frame); font-family: 'Inter
 .sb-sublink:hover { background: rgba(255,255,255,0.07); color: #fff; }
 .sb-sublink.is-active { background: rgba(5,103,196,0.28); color: #fff; font-weight: 600; }
 .sb-subdot {
-  width: 5px; height: 5px; border-radius: 999px;
-  background: rgba(255,255,255,0.35); flex: none;
+  width: 6px; height: 6px; border-radius: 999px;
+  background: #f59e0b; flex: none;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12), 0 0 10px rgba(245, 158, 11, 0.32);
 }
 .sb-sublink:hover .sb-subdot,
-.sb-sublink.is-active .sb-subdot { background: #7ec3ff; }
+.sb-sublink.is-active .sb-subdot { background: #fbbf24; box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.16), 0 0 12px rgba(251, 191, 36, 0.48); }
 .sb.is-collapsed .sb-caret,
 .sb.is-collapsed .sb-submenu { display: none !important; }
 .sb-group-wrap { display: block; }
@@ -662,4 +663,21 @@ main.app-mobile-main [class*="rounded-2xl border"] {
 main.app-mobile-main [class*="rounded-2xl border"]:hover {
   transform: translateY(-2px);
   box-shadow: 0 16px 30px -14px rgba(3, 55, 102, 0.30);
+}
+
+/* JADHUMAN shell: sidebar menyatu dengan frame latar */
+.sb {
+  background: transparent;
+  border-right-color: transparent;
+  box-shadow: none;
+}
+.sb::after {
+  content: none;
+}
+@media (max-width: 1023px) {
+  .sb,
+  .sb.is-collapsed {
+    background: var(--shell-frame);
+    border-right-color: rgba(255,255,255,0.08);
+  }
 }
