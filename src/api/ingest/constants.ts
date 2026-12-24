@@ -24,7 +24,6 @@ export const GPS_MAX_ACCURACY_M = 100;
 
 export const DEVELOPER_NAME = 'Ahmad Abdul Basith, S.Tr.I.P';
 export const DEVELOPER_ROLE = 'Pengembang';
-export const DEVELOPER_PHOTO = '/assets/basith.webp';
 
 /** Nama utama yang dicetak sebagai judul watermark foto, untuk semua kategori. */
 export const WATERMARK_BRAND = 'SATPOL PP PONOROGO';
