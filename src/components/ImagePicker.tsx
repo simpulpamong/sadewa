@@ -3,7 +3,7 @@ import { Check, ImageOff } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { KATEGORI } from '@/components/KategoriIcons';
 
-export function ImagePicker({ value, onChange, label = 'Ikon' }: { value?: string; onChange: (v: string) => void; label?: string }) {
+export function ImagePicker({ value, onChange, label = 'Ikon Subkategori' }: { value?: string; onChange: (v: string) => void; label?: string }) {
   const selected = value ? String(value) : '';
   return (
     <div className="block">

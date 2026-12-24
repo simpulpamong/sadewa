@@ -97,7 +97,7 @@ export default function Kategori() {
     if (!editSub?.name || !editSub?.categoryId) { dialog.toast('Nama & kategori sub wajib diisi.', 'warning'); return; }
     setBusy('sub');
     try {
-      // image selalu dikirim ('' = hapus foto) agar server tidak mengabaikannya via has() check
+      // image selalu dikirim ('' = hapus ikon) agar server tidak mengabaikannya via has() check
       const payload = { ...editSub, image: editSub.image ?? '', order: Number(editSub.order ?? 0) };
       const url = editSub.id ? `/api/admin/subcategories/${editSub.id}` : `/api/admin/subcategories`;
       await api<any>(url, { method: editSub.id ? 'PUT' : 'POST', headers: authHeaders(token), body: JSON.stringify(payload) });
@@ -348,7 +348,7 @@ export default function Kategori() {
                             {!sub.active && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">nonaktif</span>}
                             {sub.image && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/20">
-                                foto {sub.image}
+                                ikon {sub.image}
                               </span>
                             )}
                           </div>
@@ -423,9 +423,9 @@ export default function Kategori() {
               <div className="sm:col-span-2"><Inp label="Tab Sheet Narasi (ekspor, opsional)" value={editSub.config?.narrativeSheet || ''} onChange={v => setEditSub({ ...editSub, config: { ...(editSub.config || {}), narrativeSheet: v } })} /></div>
             </div>
 
-            {/* Image Picker */}
+            {/* Icon Picker */}
             <div className="space-y-2">
-              <ImagePicker label="Foto Subkategori (1–10)" value={editSub.image || ''} onChange={v => setEditSub({ ...editSub, image: v })} />
+              <ImagePicker label="Ikon Subkategori" value={editSub.image || ''} onChange={v => setEditSub({ ...editSub, image: v })} />
               {editSub.image ? (
                 <div className="flex items-center gap-3 rounded-xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 px-3 py-2">
                   {(() => { const Icon = getKategoriIcon(editSub.image); return Icon ? <Icon size={48} aria-label="Ikon terpilih" /> : <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400"><ImageIcon className="w-4 h-4" /></div>; })()}
