@@ -55,9 +55,26 @@ function Guard({ children, superOnly = false }: { children: React.ReactNode; sup
   return <>{children}</>;
 }
 
+function Splash({ label = 'Memuat workspace…' }: { label?: string }) {
+  return (
+    <div className="min-h-screen grid place-items-center bg-[#F8FAFC] dark:bg-[#0B1120] px-6">
+      <div className="flex flex-col items-center text-center">
+        <div className="relative flex h-16 w-16 items-center justify-center">
+          <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 dark:border-slate-700 border-t-blue-600" />
+          <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm">
+            <img src="/assets/sadewa.svg" alt="SADEWA" className="h-6 w-6 object-contain" />
+          </span>
+        </div>
+        <p className="mt-4 text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100">SADEWA</p>
+        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{label}</p>
+      </div>
+    </div>
+  );
+}
+
 function RoutesInner() {
   const { user, loading } = useAuth();
-  if (loading) return <div className="min-h-screen grid place-items-center bg-[#0B1120] text-slate-400">Memuat…</div>;
+  if (loading) return <Splash label="Menyiapkan sesi…" />;
   return (
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/beranda" replace /> : <Login />} />
@@ -92,7 +109,7 @@ export default function App() {
     <AppErrorBoundary>
       <AuthProvider>
         <DialogProvider>
-          <Suspense fallback={<div className="min-h-screen grid place-items-center bg-[#0B1120] text-slate-400">Memuat halaman…</div>}>
+          <Suspense fallback={<Splash label="Memuat halaman…" />}>
             <RoutesInner />
           </Suspense>
         </DialogProvider>
