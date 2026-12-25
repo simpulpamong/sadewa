@@ -1,4 +1,4 @@
-import { DEFAULT_PRINT_SETTINGS, mergePrintSettings, resolveKopLogoSrc, type PrintSettings, type SignBlock } from './printSettings';
+import { DEFAULT_PRINT_SETTINGS, mergePrintSettings, resolveKopLogoSrc, type PrintSettings } from './printSettings';
 
 type AnyItem = Record<string, any>;
 
@@ -74,7 +74,7 @@ function renderKop(ps: PrintSettings) {
   </div>`;
 }
 
-function renderSign(block: SignBlock, leftNameOverride?: string, leftDateRight?: string) {
+function renderSign(block: { kiriJabatan?: string; kiriNama?: string; kananKota?: string; kananJabatan?: string; kananNama?: string }, leftNameOverride?: string, leftDateRight?: string) {
   const leftName = leftNameOverride || block.kiriNama || '(............................)';
   const rightCityDate = leftDateRight ? `${esc(block.kananKota)}, ${esc(leftDateRight)}` : `${esc(block.kananKota)}, ${esc(todayLong())}`;
   return `<div class="sign">
@@ -173,6 +173,43 @@ export function printDocumentHtml(html: string) {
 export function printRekap(items: AnyItem[], meta: { catName?: string; subName?: string; start?: string; end?: string; scope?: string }, settings?: any) {
   const doc = buildRekap(items, meta, settings);
   printDocumentHtml(doc.html);
+}
+
+export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) => { catName?: string; subName?: string }, settings?: any, opt: PrintOptions = {}) {
+  const ps = mergePrintSettings(settings ?? DEFAULT_PRINT_SETTINGS);
+  const blocks = items.map((it, idx) => {
+    const meta = metaFor(it) || {};
+    const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
+    const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+    const photos = Array.isArray(it.photos) ? it.photos : [];
+    const waktu = val(it.waktuSubmit || (it.createdAt?.toDate ? it.createdAt.toDate().toLocaleString('id-ID') : '') || it.tanggal);
+    const rows: Array<[string, any]> = [
+      ['ID Laporan', it.reportId],
+      ['Kategori / Subkategori', `${meta.catName || it.categoryId || '-'} / ${meta.subName || it.subcategoryId || '-'}`],
+      ['Waktu / Tanggal', waktu],
+      ['Lokasi', it.lokasi],
+      ['Pelapor / Petugas', it.pelapor],
+      ['Status', it.status || 'TERSIMPAN'],
+      ['Kronologi', it.kronologi],
+      ['Tindakan / Penanganan', it.tindakan],
+      ['Keterangan / Kendala', it.keterangan],
+    ];
+    if (hasGps) rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
+    if (photos.length) rows.push(['Dokumentasi Foto', `${photos.length} file${it.folderDrive ? ` (folder Drive tersedia)` : ''}`]);
+    else if (it.jumlahFoto != null) rows.push(['Dokumentasi Foto', `${it.jumlahFoto} file`]);
+    if (it.folderDrive) rows.push(['Folder Drive', it.folderDrive]);
+    if (it.rawText) rows.push(['Isi Laporan (mentah)', String(it.rawText).slice(0, 4000)]);
+    const pageBreak = idx < items.length - 1 ? '<div style="page-break-after:always"></div>' : '';
+    return `${renderKop(ps)}
+      <div class="title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
+      <p style="text-align:justify">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
+      <table class="meta">${rows.map(([k,v])=>`<tr><td class="k">${esc(k)}</td><td class="s">:</td><td>${esc(val(v)).replace(/\n/g,'<br/>')}</td></tr>`).join('')}</table>
+      <p style="text-align:justify">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
+      ${renderSign(ps.tandaTangan.beritaAcara, val(it.pelapor, ps.tandaTangan.beritaAcara.kiriNama || '(............................)'), waktu || todayLong())}
+      ${renderFooter(ps)}${pageBreak}`;
+  }).join('\n');
+  const title = items.length === 1 ? `Berita Acara - ${val(items[0]?.reportId,'Laporan')}` : `Berita Acara (${items.length} Laporan)`;
+  return { title, html: buildPrintDocument(title, blocks || '<p>Tidak ada data.</p>', { orientation: 'portrait', ...opt }), orientation: (opt.orientation || 'portrait') as Orientation };
 }
 
 export { DEFAULT_PRINT_SETTINGS, mergePrintSettings };

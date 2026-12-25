@@ -11,7 +11,7 @@ import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
 import { Dropdown, DateRangePicker, Modal, ImageLightbox, DatePicker, type LightboxImage } from '@/components/ui';
-import { buildBeritaAcara, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
+import { buildBeritaAcara, buildBeritaAcaraBulk, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
 import { renderTemplateTokens, formatIsoDateId } from '@/features/input/lib/dynamicParse';
 import { cn } from '@/lib/cn';
@@ -553,6 +553,38 @@ export default function Rekap() {
     setPrintJob({ orientation: 'portrait', build: (opt) => buildBeritaAcara(it, { catName: catName(it.categoryId), subName: subName(it.subcategoryId) }, ps, opt) });
   }, [loadPrintSet, catName, subName]);
 
+  const selectedItems = useMemo(() => filtered.filter(it => selRows.has(it.id)), [filtered, selRows]);
+
+  const printSelectedBA = useCallback(async () => {
+    if (!selectedItems.length) return;
+    const ps = await loadPrintSet(true);
+    setPrintJob({
+      orientation: 'portrait',
+      build: (opt) => buildBeritaAcaraBulk(selectedItems, (it) => ({ catName: catName(it.categoryId), subName: subName(it.subcategoryId) }), ps, opt),
+    });
+  }, [selectedItems, loadPrintSet, catName, subName]);
+
+  const trashSelected = useCallback(async () => {
+    if (!selectedItems.length) return;
+    const ok = window.confirm(`Pindahkan ${selectedItems.length} laporan terpilih ke Sampah? Laporan masih bisa dipulihkan dari menu Sampah.`);
+    if (!ok) return;
+    setBusy(true); setErr(''); setMsg('');
+    let okCount = 0; let failCount = 0;
+    for (const it of selectedItems) {
+      try {
+        await api(`/api/admin/rekap/${it.id}/trash`, { method: 'POST', headers: authHeaders(token) });
+        okCount++;
+      } catch {
+        failCount++;
+      }
+    }
+    setSelRows(new Set());
+    setBusy(false);
+    if (okCount) setMsg(`${okCount} laporan dipindah ke Sampah.${failCount ? ` ${failCount} gagal.` : ''}`);
+    if (failCount && !okCount) setErr(`Gagal memindahkan ${failCount} laporan ke Sampah.`);
+    void load();
+  }, [selectedItems, token, load]);
+
   const scopeNote = !isSuper ? `Akses dibatasi ke: ${(user?.categoryScopes || []).map(id => catName(id)).join(', ') || '(belum diatur)'}` : null;
 
   const catOpts = useMemo(() => (isSuper ? [{ value: '', label: 'Semua kategori' }] : []).concat(cats.map(c => ({ value: c.id, label: c.name }))), [cats, isSuper]);
@@ -668,9 +700,17 @@ export default function Rekap() {
 
       {/* Bulk-action bar */}
       {selRows.size > 0 && (
-        <div className="flex items-center gap-3 rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-4 py-2.5">
           <span className="text-sm font-semibold text-blue-700 dark:text-blue-300">{selRows.size} laporan dipilih</span>
-          <button onClick={() => setSelRows(new Set())} className="text-xs text-blue-500 hover:underline">Batalkan pilihan</button>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <button onClick={() => void printSelectedBA()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
+              <FileSignature className="w-3.5 h-3.5" />Cetak BA Terpilih
+            </button>
+            <button onClick={() => void trashSelected()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50">
+              <Trash2 className="w-3.5 h-3.5" />Hapus Terpilih
+            </button>
+            <button onClick={() => setSelRows(new Set())} className="text-xs text-blue-600 dark:text-blue-300 hover:underline px-1">Batalkan</button>
+          </div>
         </div>
       )}
 
