@@ -83,12 +83,9 @@ export function normalizeKopLogoValue(raw: string): string {
   const v = String(raw || '').trim();
   if (!v) return '';
   const low = v.toLowerCase();
-  if (low === 'logo1' || v === '/assets/satpol.webp') return 'builtin:satpol';
-  if (low === 'logo2' || v === '/assets/damkar.webp') return 'builtin:damkar';
-  if (low === 'logo4' || v === '/assets/linmas.webp') return 'builtin:linmas';
-  if (low === 'logo3' || v === '/assets/ponorogo.webp') return 'builtin:ponorogo';
-  if (v.startsWith('builtin:') || v.startsWith('http') || v.startsWith('data:') || v.startsWith('/assets/')) return v;
-  return v;
+  if (low === 'builtin:satpol' || low === 'builtin:damkar' || low === 'builtin:linmas' || low === 'builtin:ponorogo') return low;
+  if (v.startsWith('http') || v.startsWith('data:') || v.startsWith('/assets/')) return v;
+  return '';
 }
 
 /** Resolve src pratinjau untuk logo kop. */
