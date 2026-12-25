@@ -424,7 +424,7 @@ export function getKategoriIcon(id?: string | null): IconComponent | null {
 export function suggestKategoriIconId(name?: string | null): string {
   const n = String(name || '').toLowerCase();
   if (/(damkar|kebakaran|pemadam|redkar)/.test(n)) return 'damkar-logo';
-  if (/(linmas|perlindungan masyarakat|hansip|trantibum|ketertiban umum masyarakat)/.test(n)) return 'linmas';
+  if (/(linmas|perlindungan masyarakat|hansip)/.test(n)) return 'linmas';
   return 'satpolpp';
 }
 
