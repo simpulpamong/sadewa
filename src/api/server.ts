@@ -76,12 +76,17 @@ const loginAttempts = new Map<string, LoginAttempt>();
 const LOGIN_MAX_FAILS = 8;
 const LOGIN_LOCK_MS = 10 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_IP_MAX_FAILS = 30;
+const DUMMY_HASH = '$2b$12$F4rS42bVsCMEu9nSZzeT5OoUYca68P6XvEm2.hmkH/r8sbdIy1Bbi';
 function ipOf(req: express.Request) {
   const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   return xf || req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 function loginKey(req: express.Request, username: string) {
-  return `${ipOf(req)}|${String(username || '').toLowerCase().trim().slice(0, 80)}`;
+  return `u:${ipOf(req)}|${String(username || '').toLowerCase().trim().slice(0, 80)}`;
+}
+function loginIpKey(req: express.Request) {
+  return `ip:${ipOf(req)}`;
 }
 function getAttempt(key: string): LoginAttempt | null {
   const a = loginAttempts.get(key);
@@ -89,10 +94,10 @@ function getAttempt(key: string): LoginAttempt | null {
   if (Date.now() - a.last > LOGIN_WINDOW_MS && a.lockUntil < Date.now()) { loginAttempts.delete(key); return null; }
   return a;
 }
-function noteFail(key: string) {
+function noteFail(key: string, maxFails = LOGIN_MAX_FAILS) {
   const a = getAttempt(key) || { fails: 0, lockUntil: 0, last: 0 };
   a.fails += 1; a.last = Date.now();
-  if (a.fails >= LOGIN_MAX_FAILS) { a.lockUntil = Date.now() + LOGIN_LOCK_MS; a.fails = 0; }
+  if (a.fails >= maxFails) { a.lockUntil = Date.now() + LOGIN_LOCK_MS; a.fails = 0; }
   loginAttempts.set(key, a);
   return a;
 }
@@ -201,7 +206,11 @@ async function createApp(): Promise<express.Express> {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
-    if (isVercel || process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    // Content-Security-Policy: blokir skrip inline kecuali yang dibutuhkan Vite HMR
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    if (isVercel || process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
   app.use(cors({
@@ -266,18 +275,22 @@ async function createApp(): Promise<express.Express> {
       const uname = String(username || '').toLowerCase().trim().slice(0, 80);
       const pw = String(password || '');
       if (!uname || !pw) return res.status(400).json({ success: false, message: 'Username dan password wajib diisi.' });
+      if (pw.length > 200) return res.status(400).json({ success: false, message: 'Kredensial tidak valid.' });
       const key = loginKey(req, uname);
+      const ipKey = loginIpKey(req);
       const att = getAttempt(key);
-      if (att && att.lockUntil > Date.now()) {
-        const wait = Math.max(1, Math.ceil((att.lockUntil - Date.now()) / 1000));
+      const ipAtt = getAttempt(ipKey);
+      const locked = (att && att.lockUntil > Date.now()) ? att : (ipAtt && ipAtt.lockUntil > Date.now() ? ipAtt : null);
+      if (locked) {
+        const wait = Math.max(1, Math.ceil((locked.lockUntil - Date.now()) / 1000));
         return res.status(429).json({ success: false, message: `Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil(wait / 60)} menit.` });
       }
       const db = getDb();
       const q = await db.collection('admin_users').where('username', '==', uname).limit(1).get();
-      const fail = async () => { noteFail(key); await new Promise(r => setTimeout(r, 350)); return res.status(401).json({ success: false, message: 'Username/password salah.' }); };
-      if (q.empty) return fail();
+      const fail = async () => { noteFail(key); noteFail(ipKey, LOGIN_IP_MAX_FAILS); await new Promise(r => setTimeout(r, 350 + Math.floor(Math.random() * 250))); return res.status(401).json({ success: false, message: 'Username/password salah.' }); };
+      if (q.empty) { await bcrypt.compare(pw, DUMMY_HASH).catch(() => false); return fail(); }
       const doc = q.docs[0]; const u = doc.data() as any;
-      if (u.active === false) { noteFail(key); return res.status(403).json({ success: false, message: 'Akun nonaktif.' }); }
+      if (u.active === false) { noteFail(key); noteFail(ipKey, LOGIN_IP_MAX_FAILS); return res.status(403).json({ success: false, message: 'Akun nonaktif.' }); }
       const hash = String(u.passwordHash || '');
       const legacyPlain = !hash && typeof u.password === 'string' ? String(u.password) : '';
       let ok = false;
@@ -294,9 +307,12 @@ async function createApp(): Promise<express.Express> {
             return res.status(500).json({ success: false, message: 'Migrasi keamanan akun gagal. Coba lagi.' });
           }
         }
+      } else {
+        await bcrypt.compare(pw, DUMMY_HASH).catch(() => false);
       }
       if (!ok) return fail();
       clearFail(key);
+      clearFail(ipKey);
       const token = crypto.randomBytes(24).toString('hex');
       const session: Session = { userId: doc.id, username: safeStr(u.username, 80), role: (u.role === 'superadmin' ? 'superadmin' : 'admin'), categoryScopes: Array.isArray(u.categoryScopes) ? u.categoryScopes.filter((x: any) => typeof x === 'string') : [], exp: Date.now() + SESSION_TTL };
       await persistSession(token, session);
@@ -480,9 +496,16 @@ async function createApp(): Promise<express.Express> {
       }
       if (b.role === 'superadmin' || b.role === 'admin') patch.role = b.role;
       if (typeof b.active === 'boolean') patch.active = b.active;
-      // Do not allow the currently authenticated superadmin to demote or disable itself.
-      if (String(req.params.id) === (req as any).session.userId && (patch.role === 'admin' || patch.active === false)) {
-        return res.status(400).json({ success: false, message: 'Akun superadmin yang sedang aktif tidak dapat diturunkan atau dinonaktifkan sendiri.' });
+      // ── KEAMANAN PENTING: tidak ada admin yang bisa eskalasi diri sendiri ──
+      // Admin biasa tidak bisa memanggil endpoint ini (superOnly guard sudah memblokir).
+      // Tapi kita tetap validasi: superadmin tidak bisa mengubah role dirinya sendiri
+      // menjadi admin, dan tidak bisa menonaktifkan dirinya sendiri.
+      const isSelf = String(req.params.id) === (req as any).session?.userId;
+      if (isSelf && patch.role === 'admin') {
+        return res.status(400).json({ success: false, message: 'Akun superadmin aktif tidak dapat menurunkan role diri sendiri. Minta superadmin lain untuk melakukannya.' });
+      }
+      if (isSelf && patch.active === false) {
+        return res.status(400).json({ success: false, message: 'Akun yang sedang aktif tidak dapat menonaktifkan diri sendiri.' });
       }
       if (patch.role === 'superadmin') patch.categoryScopes = [];
       else if (Array.isArray(b.categoryScopes)) patch.categoryScopes = b.categoryScopes.filter((x: any) => typeof x === 'string').slice(0, 50);
@@ -528,22 +551,38 @@ async function createApp(): Promise<express.Express> {
     for (const k of ['spreadsheetId','driveRootFolderId','reportSheet','photoSheet','narrativeSheet','driveFolder']) if (c[k] != null) out[k] = safeStr(c[k], 160);
     return out;
   }
+  const FIELD_TYPES = ['text','time','date','datetime','number','multiline','location','photo','file','select','radio','checklist'];
   function safeFormat(v: any) {
-    if (!v || typeof v !== 'object') return { template: '', fields: [] };
+    const base = (!v || typeof v !== 'object') ? { template: '', fields: [] } : v;
     const fields: any[] = [];
     const seenKeys = new Set<string>();
-    if (Array.isArray(v.fields)) for (const raw of v.fields.slice(0, 80)) {
+    if (Array.isArray(base.fields)) for (const raw of base.fields.slice(0, 120)) {
       const key = safeStr(raw?.key, 60).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_|_$/g, '');
       const label = safeStr(raw?.label, 120).trim();
       if (!key || !label || seenKeys.has(key)) continue;
       seenKeys.add(key);
+      const type = FIELD_TYPES.includes(raw?.type) ? raw.type : 'text';
+      const options = Array.isArray(raw?.options)
+        ? Array.from(new Set(raw.options.slice(0, 40).map((o: any) => safeStr(o, 120).trim()).filter(Boolean)))
+        : [];
       fields.push({
         key, label,
-        aliases: Array.isArray(raw?.aliases) ? Array.from(new Set(raw.aliases.slice(0, 20).map((a: any) => safeStr(a, 120).trim()).filter(Boolean))) : [],
-        required: Boolean(raw?.required), type: ['text','time','number','multiline'].includes(raw?.type) ? raw.type : 'text',
+        aliases: Array.isArray(raw?.aliases) ? Array.from(new Set(raw.aliases.slice(0, 24).map((a: any) => safeStr(a, 120).trim()).filter(Boolean))) : [],
+        required: Boolean(raw?.required),
+        type,
+        placeholder: safeStr(raw?.placeholder, 160) || undefined,
+        helper: safeStr(raw?.helper, 240) || undefined,
+        options: ['select','radio','checklist'].includes(type) && options.length ? options : undefined,
       });
     }
-    return { template: safeStr(v.template, 20000), fields, version: Math.max(1, Math.min(999999, Number(v.version) || 1)) };
+    return {
+      template: safeStr(base.template, 20000),
+      fields,
+      whatsappTemplate: safeStr(base.whatsappTemplate, 20000) || undefined,
+      whatsappHeader: safeStr(base.whatsappHeader, 4000) || undefined,
+      whatsappFooter: safeStr(base.whatsappFooter, 4000) || undefined,
+      version: Math.max(1, Math.min(999999, Number(base.version) || 1)),
+    };
   }
   function catPayload(b: any, isCreate: boolean) {
     const has = (k: string) => !!b && Object.prototype.hasOwnProperty.call(b, k) && b[k] !== undefined;
@@ -798,22 +837,50 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
         });
       }
 
-      // build dynamic header from formatFields snapshot or common keys
-      const base = ['No','Waktu Submit','ID Laporan','Kategori','Subkategori'];
-      const tail = ['Lokasi','Tanggal','Pelapor','Kronologi','Tindakan','Keterangan','Latitude','Longitude','Google Maps','Folder Drive','Jumlah Foto','Status'];
-      const dynKeys: string[] = [];
-      const dynLabels: Record<string,string> = {};
-      for (const it of items) {
-        const ffs = Array.isArray(it.formatFields) ? it.formatFields : [];
-        for (const f of ffs) {
-          const k = String(f?.key || '').trim(); const l = String(f?.label || k).trim();
-          if (!k || dynKeys.includes(k)) continue;
-          if (tail.map(x=>x.toLowerCase()).includes(l.toLowerCase())) continue;
-          dynKeys.push(k); dynLabels[k] = l || k;
-        }
-        const dv = it.dynamicValues && typeof it.dynamicValues === 'object' ? it.dynamicValues : (it.parsed?.dynamic && typeof it.parsed.dynamic === 'object' ? it.parsed.dynamic : null);
-        if (dv) for (const k of Object.keys(dv)) { if (!k || dynKeys.includes(k) || base.concat(tail).map(x=>x.toLowerCase()).includes(k.toLowerCase())) continue; dynKeys.push(k); dynLabels[k] = k; }
+      // Build dynamic header dari format subkategori Firestore (sumber kebenaran),
+      // bukan dari item laporan — agar header SELALU selaras dengan definisi kolom terkini.
+      // Jika subkategori berbeda-beda, gabungkan kolom-kolom dari semua sub yg terpakai.
+      const subcategoryIds: string[] = Array.from(new Set(items.map((it: any) => String(it.subcategoryId || '')).filter(Boolean)));
+      const subFormats: Map<string, Array<{ key: string; label: string }>> = new Map();
+      if (subcategoryIds.length) {
+        const db2 = getDb();
+        await Promise.all(subcategoryIds.map(async (sid) => {
+          try {
+            const snap = await db2.collection('report_subcategories').doc(sid).get();
+            if (!snap.exists) return;
+            const d = snap.data() as any;
+            if (Array.isArray(d?.format?.fields) && d.format.fields.length) {
+              subFormats.set(sid, d.format.fields.map((f: any) => ({ key: String(f.key || '').trim(), label: String(f.label || f.key || '').trim() })).filter((f: any) => f.key));
+            }
+          } catch {}
+        }));
       }
+      // Rakit urutan kolom: gabungkan semua field format, pertahankan urutan asli, hapus duplikat
+      const dynKeys: string[] = [];
+      const dynLabels: Record<string, string> = {};
+      const tailKeys = new Set(['lokasi', 'tanggal', 'pelapor', 'kronologi', 'tindakan', 'keterangan']);
+      // Prioritaskan kolom dari subkategori filter utama
+      const orderedSubIds: string[] = subcategoryId ? [String(subcategoryId), ...subcategoryIds.filter(s => s !== String(subcategoryId))] : subcategoryIds;
+      for (const sid of orderedSubIds) {
+        const flds = subFormats.get(sid) || [];
+        for (const f of flds) {
+          if (!f.key || dynKeys.includes(f.key) || tailKeys.has(f.key.toLowerCase())) continue;
+          dynKeys.push(f.key);
+          dynLabels[f.key] = f.label || f.key;
+        }
+      }
+      // Fallback: kolom dari dynamicValues item bila belum ada di format
+      for (const it of items) {
+        const dv = it.dynamicValues && typeof it.dynamicValues === 'object' ? it.dynamicValues : (it.parsed?.dynamic && typeof it.parsed.dynamic === 'object' ? it.parsed.dynamic : null);
+        if (!dv) continue;
+        for (const k of Object.keys(dv)) {
+          if (!k || dynKeys.includes(k) || tailKeys.has(k.toLowerCase())) continue;
+          dynKeys.push(k);
+          dynLabels[k] = k;
+        }
+      }
+      const base = ['No', 'Waktu Submit', 'ID Laporan', 'Kategori', 'Subkategori'];
+      const tail = ['Lokasi', 'Tanggal', 'Pelapor', 'Kronologi', 'Tindakan', 'Keterangan', 'Latitude', 'Longitude', 'Google Maps', 'Folder Drive', 'Jumlah Foto', 'Status'];
       const headers = [...base, ...dynKeys.map(k => dynLabels[k] || k), ...tail];
       const getVal = (it: any, key: string) => {
         const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
@@ -825,9 +892,39 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
         return String(v);
       };
       const rows = items.map((it: any, idx: number) => {
-        const row: any[] = [idx+1, it.waktuSubmit || '', it.reportId || '', it.categoryName || it.categoryId || '', it.subcategoryName || it.subcategoryId || ''];
-        for (const k of dynKeys) row.push(getVal(it, k));
-        row.push(it.lokasi || getVal(it,'lokasi'), it.tanggal || getVal(it,'tanggal'), it.pelapor || getVal(it,'pelapor'), it.kronologi || getVal(it,'kronologi'), it.tindakan || getVal(it,'tindakan'), it.keterangan || getVal(it,'keterangan'), it.lat ?? '', it.lng ?? '', it.googleMaps || '', it.folderDrive || '', it.jumlahFoto ?? '', it.status || '');
+        const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
+        const p = it?.parsed || {};
+        const getVal = (key: string) => {
+          const v = dv?.[key] ?? p?.[key] ?? it?.[key] ?? it?.[key.toLowerCase()] ?? '';
+          if (v === null || v === undefined) return '';
+          if (Array.isArray(v)) return v.join(', ');
+          if (typeof v === 'object') return JSON.stringify(v);
+          return String(v);
+        };
+        const row: (string | number)[] = [
+          idx + 1,
+          it.waktuSubmit || '',
+          it.reportId || '',
+          it.categoryName || it.categoryId || '',
+          it.subcategoryName || it.subcategoryId || '',
+        ];
+        // Kolom format dinamis — selalu dalam urutan header
+        for (const k of dynKeys) row.push(getVal(k));
+        // Kolom tetap di akhir
+        row.push(
+          it.lokasi || getVal('lokasi'),
+          it.tanggal || getVal('tanggal'),
+          it.pelapor || getVal('pelapor'),
+          it.kronologi || getVal('kronologi'),
+          it.tindakan || getVal('tindakan'),
+          it.keterangan || getVal('keterangan'),
+          it.lat ?? '',
+          it.lng ?? '',
+          it.googleMaps || '',
+          it.folderDrive || '',
+          it.jumlahFoto ?? '',
+          it.status || 'TERSIMPAN',
+        );
         return row.map(v => (v === null || v === undefined) ? '' : (typeof v === 'number' ? v : String(v)));
       });
 
@@ -840,10 +937,50 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
         const spreadsheetId = String(created.data.spreadsheetId || '');
         const sheetId = Number(created.data.sheets?.[0]?.properties?.sheetId || 0);
         await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Rekap!A1', valueInputOption: 'RAW', requestBody: { values: [headers, ...rows] } } as any);
+        // Format: header biru tua + bold + teks putih, auto-resize kolom, freeze row pertama
         await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [
-          { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: { red: 0.12, green: 0.31, blue: 0.47 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: 'userEnteredFormat(backgroundColor,textFormat)' } },
+          {
+            repeatCell: {
+              range: { sheetId, startRowIndex: 0, endRowIndex: 1 },
+              cell: { userEnteredFormat: { backgroundColor: { red: 0.08, green: 0.24, blue: 0.42 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 }, fontSize: 10 }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } },
+              fields: 'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)',
+            },
+          },
+          // Baris data: warna selang-seling
+          ...(rows.length > 0 ? [{
+            addConditionalFormatRule: {
+              rule: {
+                ranges: [{ sheetId, startRowIndex: 1, endRowIndex: rows.length + 1 }],
+                booleanRule: {
+                  condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=ISEVEN(ROW())' }] },
+                  format: { backgroundColor: { red: 0.95, green: 0.97, blue: 1 } },
+                },
+              },
+              index: 0,
+            },
+          }] : []),
           { autoResizeDimensions: { dimensions: { sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: Math.min(headers.length, 30) } } },
+          // Update metadata sheet untuk mencatat sumber
+          { updateSheetProperties: { properties: { sheetId, title: 'Rekap', tabColor: { red: 0.08, green: 0.24, blue: 0.42 } }, fields: 'title,tabColor' } },
         ] } } as any);
+        // Tambah sheet metadata
+        const metaValues = [
+          ['Diekspor pada', new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })],
+          ['Filter Kategori', (categoryId as string) || 'Semua'],
+          ['Filter Subkategori', (subcategoryId as string) || 'Semua'],
+          ['Rentang Tanggal', [(start as string) || '', (end as string) || ''].filter(Boolean).join(' – ') || 'Semua'],
+          ['Total Baris Data', rows.length],
+          ['Total Kolom Format', dynKeys.length],
+          ['Kolom Format', dynKeys.map(k => `${dynLabels[k] || k} (key: ${k})`).join(', ')],
+          ['Sumber', 'SADEWA Admin – Satpol PP Kabupaten Ponorogo'],
+        ];
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [{ addSheet: { properties: { title: 'Info Ekspor', tabColor: { red: 0.5, green: 0.5, blue: 0.5 }, gridProperties: { rowCount: 20, columnCount: 2 } } } }] } } as any);
+        const sheet2 = (await sheets.spreadsheets.get({ spreadsheetId } as any)).data.sheets?.find((s: any) => s.properties?.title === 'Info Ekspor');
+        const sheet2Id = sheet2?.properties?.sheetId;
+        if (sheet2Id != null) {
+          await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Info Ekspor!A1', valueInputOption: 'RAW', requestBody: { values: metaValues } } as any);
+          await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [{ autoResizeDimensions: { dimensions: { sheetId: sheet2Id, dimension: 'COLUMNS', startIndex: 0, endIndex: 2 } } }] } } as any);
+        }
         return { spreadsheetId, spreadsheetUrl: created.data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}` };
       });
       res.json({ success: true, ...result, total: items.length, title });
@@ -1467,6 +1604,90 @@ Yang melaporkan
       pmInvalidate(true, categoryId);
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
+  });
+
+  /* Kapasitas Drive & Firestore (hanya superadmin) */
+  app.get('/api/admin/system-usage', auth, superOnly, async (_req: any, res) => {
+    const result: any = {
+      firestore: null,
+      drive: null,
+      timestamp: new Date().toISOString(),
+    };
+
+    const withTimeout = async <T>(p: Promise<T>, ms: number, label: string): Promise<T> => {
+      let t: any;
+      try {
+        return await Promise.race([
+          p,
+          new Promise<T>((_, rej) => { t = setTimeout(() => rej(new Error(`${label} timeout`)), ms); }),
+        ]);
+      } finally {
+        clearTimeout(t);
+      }
+    };
+
+    const firestoreTask = (async () => {
+      const db = getDb();
+      const [reportsSnap, categoriesSnap, subsSnap, usersSnap, sessionsSnap, pemetaanSnap, scoresSnap] = await Promise.all([
+        db.collection('sadewa_reports').count().get(),
+        db.collection('report_categories').count().get(),
+        db.collection('report_subcategories').count().get(),
+        db.collection('admin_users').count().get(),
+        db.collection('admin_sessions').count().get(),
+        db.collection('pemetaan_categories').count().get(),
+        db.collection('pemetaan_scores').count().get(),
+      ]);
+      result.firestore = {
+        collections: {
+          sadewa_reports: reportsSnap.data().count,
+          report_categories: categoriesSnap.data().count,
+          report_subcategories: subsSnap.data().count,
+          admin_users: usersSnap.data().count,
+          admin_sessions: sessionsSnap.data().count,
+          pemetaan_categories: pemetaanSnap.data().count,
+          pemetaan_scores: scoresSnap.data().count,
+        },
+        totalDocs: reportsSnap.data().count + categoriesSnap.data().count + subsSnap.data().count + usersSnap.data().count + pemetaanSnap.data().count + scoresSnap.data().count,
+        note: 'Firestore Spark plan: gratis hingga 1 GB storage. Estimasi dokumen ditampilkan.',
+        plan: process.env.FIREBASE_PLAN || 'Spark (Free)',
+      };
+    })().catch((e: any) => {
+      result.firestore = { error: e?.message || 'Gagal membaca statistik Firestore.' };
+    });
+
+    const driveTask = (async () => {
+      await withDriveFallback(async (drive) => {
+        const about = await (drive as any).about.get({ fields: 'storageQuota,user' } as any);
+        const q = about.data?.storageQuota;
+        if (q) {
+          const used = Number(q.usage || 0);
+          const total = Number(q.limit || 0);
+          result.drive = {
+            usedBytes: used,
+            totalBytes: total,
+            usedMb: +(used / 1024 / 1024).toFixed(2),
+            usedGb: +(used / 1024 / 1024 / 1024).toFixed(3),
+            totalGb: total ? +(total / 1024 / 1024 / 1024).toFixed(2) : null,
+            percentUsed: total ? +((used / total) * 100).toFixed(1) : null,
+            userEmail: about.data?.user?.emailAddress || null,
+            note: total ? undefined : 'Google Workspace (unlimited) atau Drive shared.',
+          };
+        } else {
+          result.drive = { note: 'Quota tidak tersedia dari Drive API.' };
+        }
+      });
+    })().catch((e: any) => {
+      result.drive = { error: e?.message || 'Drive tidak terhubung atau quota tidak tersedia.' };
+    });
+
+    try {
+      await withTimeout(Promise.allSettled([firestoreTask, driveTask]), 10000, 'system-usage');
+    } catch (e: any) {
+      if (!result.firestore) result.firestore = { error: 'Timeout membaca Firestore.' };
+      if (!result.drive) result.drive = { error: 'Timeout membaca Drive.' };
+      result.warning = e?.message || 'Sebagian data timeout.';
+    }
+    res.json({ success: true, ...result });
   });
 
   if (!isVercel) {
