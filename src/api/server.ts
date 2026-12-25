@@ -712,6 +712,35 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
 
   // Rekap + manajemen (edit / soft-delete ke sampah / restore / hapus permanen)
   function canAccessDoc(req: any, doc: any) { return req.session.role === 'superadmin' || (req.session.categoryScopes || []).includes(doc.categoryId); }
+  async function purgeExpiredTrash(db: any, req: any, categoryId?: string, subcategoryId?: string) {
+    const cutoff = Date.now() - (7 * 24 * 60 * 60 * 1000);
+    let q: any = db.collection('sadewa_reports').where('deleted', '==', true);
+    if (categoryId) q = q.where('categoryId', '==', categoryId);
+    if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
+    let s: any = await q.limit(500).get().catch(() => null);
+    if (!s) {
+      // fallback: fetch and filter in memory
+      let q2: any = db.collection('sadewa_reports');
+      if (categoryId) q2 = q2.where('categoryId', '==', categoryId);
+      if (subcategoryId) q2 = q2.where('subcategoryId', '==', subcategoryId);
+      s = await q2.limit(500).get().catch(() => null);
+    }
+    const docs = s ? s.docs : [];
+    const allowed = req.session.role !== 'superadmin' ? new Set(req.session.categoryScopes || []) : null;
+    for (const d of docs) {
+      const data = d.data() as any;
+      if (data?.deleted !== true) continue;
+      if (allowed && !allowed.has(data.categoryId)) continue;
+      const deletedAt = typeof data.deletedAt?.toMillis === 'function' ? data.deletedAt.toMillis()
+        : (typeof data.deletedAt === 'number' ? data.deletedAt : (typeof data.deletedAt === 'string' ? Date.parse(data.deletedAt) : NaN));
+      const ts = Number.isFinite(deletedAt) ? deletedAt : Number(data.updatedAt || data.createdAt || 0);
+      if (!Number.isFinite(ts) || ts > cutoff) continue;
+      const fileIds = Array.isArray(data.photos) ? data.photos.map((p: any) => p.fileId).filter(Boolean) : [];
+      await bestEffortDriveDelete(fileIds, data.folderId || '').catch(() => {});
+      await d.ref.delete().catch(() => {});
+    }
+  }
+
   app.get('/api/admin/rekap', auth, async (req: any, res) => {
     try {
       const db = getDb();
@@ -721,6 +750,9 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
         return res.status(403).json({ success: false, message: 'Tidak punya akses kategori ini.' });
       }
       const lim = Math.min(Number(limit)||200, 500);
+      if (wantTrash) {
+        await purgeExpiredTrash(db, req, categoryId ? String(categoryId) : undefined, subcategoryId ? String(subcategoryId) : undefined).catch((e) => console.warn('[trash] purge failed:', e?.message || e));
+      }
       let q: any = db.collection('sadewa_reports');
       if (categoryId) q = q.where('categoryId', '==', categoryId);
       if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
@@ -793,6 +825,7 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
 
   app.delete('/api/admin/rekap/:id', auth, async (req: any, res) => {
     try {
+      if (req.session.role !== 'superadmin') return res.status(403).json({ success: false, message: 'Hapus permanen hanya dapat dilakukan oleh superadmin.' });
       const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
       const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
       const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
