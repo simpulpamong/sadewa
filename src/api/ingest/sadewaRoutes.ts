@@ -9,6 +9,7 @@ import { type PhotoLink } from './googleSheets';
 import { deleteDraft, getDraft } from './drafts';
 import { ApiError, assertImageDataUrl, checkRateLimit, clamp, ok, str, toError } from './http';
 import { resolveSubcategory, resolvedStorageConfig, writeRekap } from './dynamicConfig';
+import { renderWaTemplate } from './format';
 
 const MAX_TEXT = 20_000;
 const MAX_PHOTO_CHARS = 6 * 1024 * 1024;
@@ -28,6 +29,8 @@ interface SadewaBody {
     idempotencyKey?: string;
     alamat?: string;
     kategori?: string;
+    /** Nilai kolom form admin (key field → nilai) — sumber kebenaran struktur laporan. */
+    dynamicValues?: Record<string, unknown>;
   };
 }
 
@@ -38,6 +41,38 @@ function responseMessage(laporan: string, photoCount: number, folderUrl?: string
     ? `*Dokumentasi (${photoCount} foto):*\n${folderUrl}`
     : `*Dokumentasi:* ${photoCount} foto (tautan folder belum tersedia)`;
   return `${header}\n\n${body}\n\n${photoText}\n\nLaporan tersimpan di Google Drive dan database Firestore.`;
+}
+
+/**
+ * Pesan WhatsApp per format: template milik subkategori (kolom → token {key})
+ * plus lampiran dokumentasi. Token meta tersedia: {reportId}, {jumlahFoto},
+ * {folderUrl}, {tanggalSubmit}, {kategori}, {subkategori}.
+ */
+function buildWaMessage(
+  format: { whatsappTemplate?: string; whatsappHeader?: string; whatsappFooter?: string; template?: string } | undefined,
+  values: Record<string, string>,
+  laporan: string,
+  photoCount: number,
+  folderUrl: string | undefined,
+  meta: { reportId: string; kategori: string; subkategori: string },
+): string {
+  const template = String(format?.whatsappTemplate || format?.template || '').trim();
+  const header = String(format?.whatsappHeader || '').trim();
+  const footer = String(format?.whatsappFooter || '').trim();
+  const photoText = folderUrl
+    ? `*Dokumentasi (${photoCount} foto):*\n${folderUrl}`
+    : `*Dokumentasi:* ${photoCount} foto (tautan folder belum tersedia)`;
+  if (!template) return responseMessage(laporan, photoCount, folderUrl);
+  const rendered = renderWaTemplate(template, {
+    values,
+    meta: {
+      ...meta,
+      jumlahFoto: String(photoCount),
+      folderUrl: folderUrl || '',
+      tanggalSubmit: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }),
+    },
+  });
+  return [header, rendered.trim(), footer, photoText].filter(Boolean).join('\n\n');
 }
 
 function normalizePhotoLinks(value: unknown): PhotoLink[] {
@@ -105,8 +140,9 @@ async function uploadFoto(req: Request, res: Response, body: SadewaBody) {
   const laporan = str(body.data?.laporan, MAX_TEXT);
   // Keep photo naming/date extraction in lockstep with submitLaporan: template-only
   // dynamic formats must not silently fall back to the legacy parser.
+  const clientValues = body.data?.dynamicValues && typeof body.data.dynamicValues === 'object' ? body.data.dynamicValues : undefined;
   const parsed = (dynamicFormat?.fields?.length || dynamicFormat?.template || resolved.source === 'dynamic')
-    ? parseDynamic(laporan, dynamicFormat || { fields: [], template: '' }).parsed
+    ? parseDynamic(laporan, dynamicFormat || { fields: [], template: '' }, clientValues).parsed
     : parseReport(laporan);
   const reportDate = parseIndonesianDate((parsed as any).tanggal) ?? new Date();
 
@@ -142,17 +178,22 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   const storage = resolvedStorageConfig(resolved);
   const format = ((resolved.subcategory as any)?.format || {}) as DynamicFormatConfig;
   const useDynamic = Array.isArray(format.fields) && format.fields.length > 0;
+  const clientValues = body.data?.dynamicValues && typeof body.data.dynamicValues === 'object' ? body.data.dynamicValues : undefined;
 
   let parsed: any; let missingLabels: string[] = [];
+  let dynamicValues: Record<string, string> | undefined;
   if (useDynamic) {
-    const dyn = parseDynamic(laporan, format);
-    parsed = dyn.parsed; missingLabels = dyn.missing.map(m => m.label || m.key);
+    const dyn = parseDynamic(laporan, format, clientValues);
+    parsed = dyn.parsed; missingLabels = dyn.missing.map((m) => m.label || m.key);
+    dynamicValues = dyn.values;
   } else if (resolved.source === 'dynamic') {
-    const dyn = parseDynamic(laporan, { fields: [], template: format.template || '' });
+    const dyn = parseDynamic(laporan, { fields: [], template: format.template || '' }, clientValues);
     parsed = dyn.parsed; missingLabels = [];
+    dynamicValues = dyn.values;
   } else {
     parsed = parseReport(laporan);
     missingLabels = (parsed.missing || []).map((field: keyof typeof FIELD_LABELS) => FIELD_LABELS[field]);
+    dynamicValues = clientValues ? Object.fromEntries(Object.entries(clientValues).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])) : undefined;
   }
   if (missingLabels.length) throw new ApiError(`Data laporan belum lengkap: ${missingLabels.join(', ')}.`, 400, 'incomplete_report');
 
@@ -170,7 +211,7 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   const isLegacySlug = resolved.staticKey === 'kebakaran' || resolved.staticKey === 'odnk';
   const useFormatColumns = Boolean(resolved.source === 'dynamic' && format.fields?.length && (storage.spreadsheetId || !isLegacySlug));
   const formatFields = useFormatColumns ? format.fields!.map((f: any) => ({ key: String(f.key), label: String(f.label || f.key) })) : undefined;
-  const dynamicValues = (parsed as any)?.dynamic && typeof (parsed as any).dynamic === 'object' ? (parsed as any).dynamic : undefined;
+  if (!dynamicValues) dynamicValues = (parsed as any)?.dynamic && typeof (parsed as any).dynamic === 'object' ? (parsed as any).dynamic : undefined;
 
   const photoWithGps = links.find((p) => p.meta?.hasGps && Number.isFinite(p.meta?.lat) && Number.isFinite(p.meta?.lng));
   const lat = photoWithGps?.meta?.lat ?? (Number.isFinite(Number(parsed.latitude)) ? Number(parsed.latitude) : null);
@@ -205,7 +246,7 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   return ok(res, {
     reportId, jumlahFoto: links.length, draftRemoved,
     ringkasan: { lokasi: parsed.lokasi, hari: parsed.hari, tanggal: parsed.tanggal, danru: parsed.danru, namaDanru: parsed.namaDanru },
-    whatsapp: { message: responseMessage(laporan, links.length, folderUrl), folderUrl, ready: true },
+    whatsapp: { message: buildWaMessage(format, dynamicValues || {}, laporan, links.length, folderUrl, { reportId, kategori: String((resolved as any).category?.name || storage.displayName || ''), subkategori: String((resolved as any).subcategory?.name || storage.displayName || '') }), folderUrl, ready: true },
   });
 }
 

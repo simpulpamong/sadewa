@@ -366,14 +366,15 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   }, [locationValue]);
 
   /* ----- Teks WA dirakit dari kolom ----- */
+  const waTemplate = String((format as any)?.whatsappTemplate || template || '').trim();
   const text = useMemo(
     () => buildDynamicText(
       fields, fieldValues, template,
       format?.whatsappHeader, format?.whatsappFooter,
       undefined,
-      (format as any)?.whatsappTemplate,
+      waTemplate,
     ),
-    [fields, fieldValues, template, format?.whatsappHeader, format?.whatsappFooter, (format as any)?.whatsappTemplate],
+    [fields, fieldValues, template, format?.whatsappHeader, format?.whatsappFooter, waTemplate],
   );
 
   /* ----- Kelengkapan kolom ----- */
@@ -808,9 +809,9 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
             <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1">
               {formFields.length} kolom{formFields.some(f => f.required) ? ' · ada wajib' : ''}
             </span>
-            {(format as any)?.whatsappTemplate && (
+            {waTemplate && (
               <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                <WhatsAppIcon className="h-3.5 w-3.5" />Template WA aktif
+                <WhatsAppIcon className="h-3.5 w-3.5" />Template pesan aktif
               </span>
             )}
           </div>

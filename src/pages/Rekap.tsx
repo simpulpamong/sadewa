@@ -1,19 +1,27 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, ExternalLink, Filter, MapPin, Pencil, Trash2, Image as ImageIcon, Save, AlertTriangle, Printer, FileSignature, TableProperties, Download, Plus } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  RefreshCw, ExternalLink, Filter, MapPin, Pencil, Trash2, Image as ImageIcon,
+  Save, AlertTriangle, Printer, FileSignature, TableProperties, Download, Plus,
+  ChevronUp, ChevronDown, Eye, X, Search, ArrowLeft, ArrowRight,
+  ClipboardCheck, Navigation, Route, FolderOpen, Calendar, User, Info as InfoIcon,
+  CheckCircle2, SortAsc, SortDesc, Maximize2, FileText, BarChart3,
+} from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
-import { Dropdown, DateRangePicker, Modal, ImageLightbox, type LightboxImage } from '@/components/ui';
+import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
+import { Dropdown, DateRangePicker, Modal, ImageLightbox, DatePicker, type LightboxImage } from '@/components/ui';
 import { buildBeritaAcara, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
+import { renderTemplateTokens, formatIsoDateId } from '@/features/input/lib/dynamicParse';
 import { cn } from '@/lib/cn';
-import type { ReportCategory, ReportSubcategory } from '@/types';
-
-const InputLaporan = lazy(() => import('./InputLaporan'));
+import type { ReportCategory, ReportSubcategory, FormatField } from '@/types';
 
 type RekapItem = any;
+type SortKey = 'waktuSubmit' | 'reportId' | 'lokasi' | '';
+type SortDir = 'asc' | 'desc';
 
-const DEFAULT_FIELDS = [
+const DEFAULT_FIELDS: Array<{ key: string; label: string }> = [
   { key: 'lokasi', label: 'Lokasi' },
   { key: 'pelapor', label: 'Pelapor/Petugas' },
   { key: 'tanggal', label: 'Tanggal' },
@@ -33,6 +41,181 @@ function getVal(it: RekapItem, key: string): string {
   return String(v);
 }
 
+function formatCellValue(key: string, value: string): string {
+  if (!value.trim()) return '';
+  if (/tanggal|tgl|date/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return formatIsoDateId(value.trim());
+  }
+  return value;
+}
+
+type ViewMode = 'table' | 'cards';
+
+function LocationModal({ lat, lng, lokasi, reportId }: { lat: number; lng: number; lokasi?: string; reportId?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title={`Lihat peta koordinat ${lat.toFixed(5)}, ${lng.toFixed(5)}`}
+        className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition"
+      >
+        <MapPin className="w-2.5 h-2.5" />GPS
+      </button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={reportId ? `Lokasi — ${reportId}` : 'Titik Lokasi Laporan'}
+        icon={<MapPin className="w-4 h-4 text-sky-500" />}
+        size="xl"
+        footer={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-mono text-slate-500 mr-auto">{lat.toFixed(6)}, {lng.toFixed(6)}</span>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500">
+              <Route className="w-3.5 h-3.5" />Rute
+            </a>
+            <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">
+              <ExternalLink className="w-3.5 h-3.5" />Google Maps
+            </a>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          {lokasi ? (
+            <div className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 px-3.5 py-3">
+              <MapPin className="w-4 h-4 shrink-0 text-slate-400 mt-0.5" />
+              <p className="text-sm text-slate-700 dark:text-slate-200">{lokasi}</p>
+            </div>
+          ) : null}
+          <div className="relative h-[42vh] min-h-[260px] overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+            <iframe
+              title={`Peta ${reportId || 'laporan'}`}
+              className="w-full h-full"
+              src={`https://www.google.com/maps?q=${lat},${lng}&output=embed&z=17`}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+          </div>
+          <p className="text-xs text-slate-500">Koordinat GPS EXIF dari foto laporan. Klik Rute untuk navigasi atau Google Maps untuk membuka di peta penuh.</p>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+interface DetailModalProps {
+  item: RekapItem | null;
+  cats: ReportCategory[];
+  subs: ReportSubcategory[];
+  formatFields: Array<{ key: string; label: string }>;
+  onClose: () => void;
+  onEdit: (item: RekapItem) => void;
+  onTrash: (item: RekapItem) => void;
+  onWa: (item: RekapItem) => void;
+  onPrintBA: (item: RekapItem) => void;
+  loadPrintSet: () => Promise<any>;
+}
+
+function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash, onWa, onPrintBA }: DetailModalProps) {
+  if (!item) return null;
+  const catName = cats.find(c => c.id === item.categoryId)?.name || item.categoryId || '-';
+  const subName = subs.find(s => s.id === item.subcategoryId)?.name || item.subcategoryId || '-';
+  const lat = Number(item.lat ?? item.latitude);
+  const lng = Number(item.lng ?? item.longitude);
+  const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+  return (
+    <Modal
+      open={!!item}
+      onClose={onClose}
+      title={`Detail Laporan — ${item.reportId || '-'}`}
+      icon={<ClipboardCheck className="w-4 h-4 text-blue-400" />}
+      size="xl"
+      footer={
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => onEdit(item)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"><Pencil className="w-4 h-4" />Edit</button>
+          <button onClick={() => onWa(item)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-500"><WhatsAppIcon className="w-4 h-4" />WhatsApp</button>
+          <button onClick={() => onPrintBA(item)} className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-500"><FileSignature className="w-4 h-4" />Berita Acara</button>
+          {item.folderDrive && <a href={item.folderDrive} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-3 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/30"><FolderOpen className="w-4 h-4" />Drive</a>}
+          <button onClick={() => { onTrash(item); onClose(); }} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/30"><Trash2 className="w-4 h-4" />Sampah</button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {/* Meta info */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {[
+            { label: 'ID Laporan', value: item.reportId || '-' },
+            { label: 'Kategori', value: catName },
+            { label: 'Subkategori', value: subName },
+            { label: 'Waktu Submit', value: item.waktuSubmit || '-' },
+            { label: 'Status', value: item.status || 'TERSIMPAN' },
+            { label: 'Jumlah Foto', value: String(item.jumlahFoto ?? 0) + ' foto' },
+          ].map(r => (
+            <div key={r.label} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 px-3 py-2.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{r.label}</div>
+              <div className="mt-0.5 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">{r.value}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Kolom format */}
+        {formatFields.length > 0 && (
+          <div>
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Data Laporan</h4>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {formatFields.map(f => {
+                    const val = formatCellValue(f.key, getVal(item, f.key));
+                    return (
+                      <tr key={f.key} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20">
+                        <td className="px-4 py-2.5 font-semibold text-slate-600 dark:text-slate-300 w-[40%] align-top text-[13px]">{f.label}</td>
+                        <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">{val || <span className="text-slate-400">—</span>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* GPS */}
+        {hasGps && (
+          <div>
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Koordinat GPS</h4>
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <iframe
+                title="Peta koordinat laporan"
+                src={`https://www.google.com/maps?q=${lat},${lng}&output=embed&z=16`}
+                className="w-full h-[260px] bg-slate-100 dark:bg-slate-900"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+              <div className="px-4 py-3 flex items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800">
+                <span className="font-mono text-xs text-slate-500">{lat.toFixed(6)}, {lng.toFixed(6)}</span>
+                <div className="flex items-center gap-2">
+                  <a href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500">
+                    <Navigation className="w-3 h-3" />Rute
+                  </a>
+                  <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">
+                    <ExternalLink className="w-3 h-3" />Maps
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 export default function Rekap() {
   const { token, isSuper, user } = useAuth();
   const [cats, setCats] = useState<ReportCategory[]>([]);
@@ -40,90 +223,204 @@ export default function Rekap() {
   const [items, setItems] = useState<RekapItem[]>([]);
   const [catId, setCatId] = useState('');
   const [subId, setSubId] = useState('');
-  const [dateRange, setDateRange] = useState<{start:string;end:string}>({start:'',end:''});
+  const [dateRange, setDateRange] = useState<{ start: string; end: string }>({ start: '', end: '' });
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [q, setQ] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('waktuSubmit');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [editItem, setEditItem] = useState<RekapItem | null>(null);
-  const [editForm, setEditForm] = useState<any>({});
+  const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [trashItem, setTrashItem] = useState<RekapItem | null>(null);
+  const [detailItem, setDetailItem] = useState<RekapItem | null>(null);
   const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
-  const [printJob, setPrintJob] = useState<{ build: (opt: PrintOptions) => PrintDoc | null; orientation: 'portrait'|'landscape' } | null>(null);
+  const [printJob, setPrintJob] = useState<{ build: (opt: PrintOptions) => PrintDoc | null; orientation: 'portrait' | 'landscape' } | null>(null);
   const [printSet, setPrintSet] = useState<any>(DEFAULT_PRINT_SETTINGS);
   const [exporting, setExporting] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
+  const [selRows, setSelRows] = useState<Set<string>>(new Set());
   const navigate = useNavigate();
   const location = useLocation();
+
   useEffect(() => {
     const sp = new URLSearchParams(location.search);
     if (sp.get('buat') === '1') {
-      setShowCreate(true);
       sp.delete('buat');
-      navigate({ pathname: '/rekap', search: sp.toString() ? `?${sp.toString()}` : '' }, { replace: true });
+      navigate({ pathname: '/input', search: sp.toString() ? `?${sp.toString()}` : '' }, { replace: true });
     }
   }, [location.search, navigate]);
 
-  useEffect(() => { (async()=>{ try{ const r = await api<{success:true;categories:ReportCategory[];subcategories:ReportSubcategory[]}>(`/api/admin/categories`, { headers: authHeaders(token) }); setCats(r.categories); setSubs(r.subcategories); if(!isSuper && r.categories.length===1) setCatId(r.categories[0].id); }catch{}})(); }, []); // eslint-disable-line
-  const loadPrintSet = async (fresh = false) => {
-    try { const r = await api<any>('/api/admin/print-settings', { headers: authHeaders(token), fresh }); if (r?.settings) { const m = mergePrintSettings(r.settings); setPrintSet(m); return m; } } catch {}
-    return mergePrintSettings(DEFAULT_PRINT_SETTINGS);
-  };
-  useEffect(() => { loadPrintSet(true); }, [token]); // eslint-disable-line
-  useEffect(() => { const ref = () => { if (document.visibilityState === 'visible') loadPrintSet(true); }; document.addEventListener('visibilitychange', ref); window.addEventListener('focus', ref); return () => { document.removeEventListener('visibilitychange', ref); window.removeEventListener('focus', ref); }; }, [token]); // eslint-disable-line
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api<{ success: true; categories: ReportCategory[]; subcategories: ReportSubcategory[] }>('/api/admin/categories', { headers: authHeaders(token) });
+        setCats(r.categories || []);
+        setSubs(r.subcategories || []);
+        if (!isSuper && (r.categories || []).length === 1) setCatId(r.categories[0].id);
+      } catch {}
+    })();
+  }, [token, isSuper]);
 
-  const load = async () => {
+  const loadPrintSet = useCallback(async (fresh = false) => {
+    try {
+      const r = await api<any>('/api/admin/print-settings', { headers: authHeaders(token), fresh });
+      if (r?.settings) { const m = mergePrintSettings(r.settings); setPrintSet(m); return m; }
+    } catch {}
+    return mergePrintSettings(DEFAULT_PRINT_SETTINGS);
+  }, [token]);
+
+  useEffect(() => { loadPrintSet(true); }, [loadPrintSet]);
+  useEffect(() => {
+    const ref = () => { if (document.visibilityState === 'visible') loadPrintSet(true); };
+    document.addEventListener('visibilitychange', ref);
+    window.addEventListener('focus', ref);
+    return () => { document.removeEventListener('visibilitychange', ref); window.removeEventListener('focus', ref); };
+  }, [loadPrintSet]);
+
+  const load = useCallback(async () => {
     setLoading(true); setErr('');
     try {
-      const q = new URLSearchParams(); if (catId) q.set('categoryId', catId); if (subId) q.set('subcategoryId', subId);
-      const r = await api<{success:true;items:RekapItem[]}>(`/api/admin/rekap?${q.toString()}`, { headers: authHeaders(token) });
+      const qs = new URLSearchParams();
+      if (catId) qs.set('categoryId', catId);
+      if (subId) qs.set('subcategoryId', subId);
+      const r = await api<{ success: true; items: RekapItem[] }>(`/api/admin/rekap?${qs}`, { headers: authHeaders(token) });
       let rows = r.items || [];
       if (dateRange.start || dateRange.end) {
-        rows = rows.filter((it:any) => {
+        rows = rows.filter((it: any) => {
           const raw = it.waktuSubmit || it.tanggal || '';
-          const ms = Date.parse(raw); if (!Number.isFinite(ms)) return true;
-          const d = new Date(ms); const day = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+          const ms = Date.parse(raw);
+          if (!Number.isFinite(ms)) return true;
+          const d = new Date(ms);
+          const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
           if (dateRange.start && day < dateRange.start) return false;
           if (dateRange.end && day > dateRange.end) return false;
           return true;
         });
       }
       setItems(rows);
-    } catch(e:any){ setErr(e.message); } finally { setLoading(false); }
+      setSelRows(new Set());
+    } catch (e: any) { setErr(e.message); } finally { setLoading(false); }
+  }, [catId, subId, dateRange.start, dateRange.end, token]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const selectedSub = useMemo(() => subs.find(s => s.id === subId) || null, [subs, subId]);
+
+  const formatFields = useMemo((): Array<{ key: string; label: string; type?: string }> => {
+    if (selectedSub?.format?.fields?.length) {
+      return selectedSub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
+    }
+    return DEFAULT_FIELDS;
+  }, [selectedSub]);
+
+  const catName = useCallback((id: string) => cats.find(c => c.id === id)?.name || id || '-', [cats]);
+  const subName = useCallback((id: string) => subs.find(s => s.id === id)?.name || id || '-', [subs]);
+
+  const filtered = useMemo(() => {
+    let rows = [...items];
+    if (q.trim()) {
+      const needle = q.trim().toLowerCase();
+      rows = rows.filter(it =>
+        [it.reportId, it.lokasi, it.pelapor, it.tanggal, catName(it.categoryId), subName(it.subcategoryId), it.status]
+          .filter(Boolean).join(' ').toLowerCase().includes(needle)
+        || formatFields.some(f => getVal(it, f.key).toLowerCase().includes(needle))
+      );
+    }
+    if (sortKey) {
+      rows = rows.sort((a, b) => {
+        const av = String(getVal(a, sortKey) || a[sortKey] || '');
+        const bv = String(getVal(b, sortKey) || b[sortKey] || '');
+        return sortDir === 'asc' ? av.localeCompare(bv, 'id') : bv.localeCompare(av, 'id');
+      });
+    }
+    return rows;
+  }, [items, q, sortKey, sortDir, catName, subName, formatFields]);
+
+  const gpsCount = useMemo(() => items.filter(it => Number.isFinite(Number(it.lat ?? it.latitude)) && Number.isFinite(Number(it.lng ?? it.longitude))).length, [items]);
+  const photoCount = useMemo(() => items.reduce((n, it) => n + (Number(it.jumlahFoto) || 0), 0), [items]);
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    else { setSortKey(key); setSortDir('desc'); }
   };
-  useEffect(()=>{ load(); }, [catId, subId, dateRange.start, dateRange.end]); // eslint-disable-line
 
   const openEdit = (it: RekapItem) => {
+    const form: Record<string, string> = {
+      lokasi: it.lokasi || getVal(it, 'lokasi'),
+      tanggal: it.tanggal || getVal(it, 'tanggal'),
+      pelapor: it.pelapor || getVal(it, 'pelapor'),
+      kronologi: it.kronologi || getVal(it, 'kronologi'),
+      tindakan: it.tindakan || getVal(it, 'tindakan'),
+      keterangan: it.keterangan || getVal(it, 'keterangan'),
+      status: it.status || 'TERSIMPAN',
+    };
+    for (const f of formatFields) {
+      if (!form[f.key]) form[f.key] = getVal(it, f.key);
+    }
     setEditItem(it);
-    setEditForm({ lokasi: it.lokasi||getVal(it,'lokasi'), tanggal: it.tanggal||getVal(it,'tanggal'), pelapor: it.pelapor||getVal(it,'pelapor'), kronologi: it.kronologi||getVal(it,'kronologi'), tindakan: it.tindakan||getVal(it,'tindakan'), keterangan: it.keterangan||getVal(it,'keterangan'), status: it.status||'TERSIMPAN' });
+    setEditForm(form);
   };
+
   const saveEdit = async () => {
-    if (!editItem) return; setBusy(true); setErr(''); setMsg('');
+    if (!editItem) return;
+    setBusy(true); setErr(''); setMsg('');
     try {
       await api(`/api/admin/rekap/${editItem.id}`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(editForm) });
-      setMsg(`Laporan ${editItem.reportId||''} diperbarui.`); setEditItem(null); load();
-    } catch(e:any){ setErr(e.message); } finally { setBusy(false); }
+      setMsg(`Laporan ${editItem.reportId || ''} diperbarui.`);
+      setEditItem(null);
+      void load();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
-  const doTrash = async () => {
-    if (!trashItem) return; setBusy(true); setErr(''); setMsg(''); setTrashItem(null);
+
+  const doTrash = async (it?: RekapItem) => {
+    const target = it || trashItem;
+    if (!target) return;
+    setBusy(true); setErr(''); setMsg(''); setTrashItem(null);
     try {
-      await api(`/api/admin/rekap/${trashItem.id}/trash`, { method: 'POST', headers: authHeaders(token) });
-      setMsg(`Laporan ${trashItem.reportId||''} dipindah ke Sampah (Firestore). File/folder Drive dicoba dipindahkan ke Sampah Drive.`);
-      load();
-    } catch(e:any){ setErr(e.message); } finally { setBusy(false); }
+      await api(`/api/admin/rekap/${target.id}/trash`, { method: 'POST', headers: authHeaders(token) });
+      setMsg(`Laporan ${target.reportId || ''} dipindah ke Sampah.`);
+      void load();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
+
   const exportSheet = async () => {
     setExporting(true); setErr(''); setMsg('');
     try {
-      const r = await api<any>('/api/admin/rekap/export-sheet', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ categoryId: catId || undefined, subcategoryId: subId || undefined, start: dateRange.start || undefined, end: dateRange.end || undefined }) });
+      const r = await api<any>('/api/admin/rekap/export-sheet', {
+        method: 'POST', headers: authHeaders(token),
+        body: JSON.stringify({ categoryId: catId || undefined, subcategoryId: subId || undefined, start: dateRange.start || undefined, end: dateRange.end || undefined }),
+      });
       if (r?.spreadsheetUrl) {
         setMsg(`Ekspor Google Sheet berhasil (${r.total ?? 0} baris).`);
         window.open(r.spreadsheetUrl, '_blank', 'noopener,noreferrer');
-      } else {
-        setMsg('Ekspor selesai.');
-      }
-    } catch(e:any){ setErr(e.message); } finally { setExporting(false); }
+      } else { setMsg('Ekspor selesai.'); }
+    } catch (e: any) { setErr(e.message); } finally { setExporting(false); }
   };
+
+  const exportCsv = () => {
+    const cols = ['No', 'ID Laporan', 'Waktu Submit', ...(!subId ? ['Kategori', 'Subkategori'] : []), ...formatFields.map(f => f.label), 'Foto', 'GPS', 'Status'];
+    const rows = [cols.join(';')];
+    filtered.forEach((it, idx) => {
+      const cells = [
+        String(idx + 1), it.reportId || '-', it.waktuSubmit || '-',
+        ...(!subId ? [catName(it.categoryId), subName(it.subcategoryId)] : []),
+        ...formatFields.map(f => `"${formatCellValue(f.key, getVal(it, f.key)).replace(/"/g, '""')}"`),
+        String(it.jumlahFoto ?? 0),
+        String(Number.isFinite(Number(it.lat)) && Number.isFinite(Number(it.lng)) ? `${Number(it.lat).toFixed(6)},${Number(it.lng).toFixed(6)}` : '-'),
+        it.status || 'TERSIMPAN',
+      ];
+      rows.push(cells.join(';'));
+    });
+    const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `rekap-${selectedSub?.slug || catId || 'semua'}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
   const openPhotos = (it: RekapItem) => {
     const imgs: LightboxImage[] = (Array.isArray(it.photos) ? it.photos : []).map((p: any) => ({
       src: p.link || (p.fileId ? `https://drive.google.com/uc?export=view&id=${p.fileId}` : ''),
@@ -131,136 +428,393 @@ export default function Rekap() {
     })).filter((x: LightboxImage) => x.src);
     if (imgs.length) { setLb({ open: true, images: imgs, index: 0 }); return; }
     if (it.folderDrive) window.open(it.folderDrive, '_blank', 'noopener,noreferrer');
-    else setErr('Tidak ada foto/tautan Drive untuk laporan ini.');
+    else dialog_no_photos();
   };
+  function dialog_no_photos() { setErr('Tidak ada foto/tautan Drive untuk laporan ini.'); }
 
-  const scopeNote = !isSuper ? `Akses dibatasi ke kategori: ${(user?.categoryScopes||[]).map(id=>cats.find(c=>c.id===id)?.name||id).join(', ') || '(belum diatur)'}` : null;
-  const catOpts = useMemo(() => (isSuper ? [{value:'',label:'Semua (yang diizinkan)'}] : []).concat(cats.map(c=>({value:c.id,label:c.name}))), [cats,isSuper]);
-  const subOpts = useMemo(() => [{value:'',label:'Semua'}].concat(subs.filter(s=>!catId||s.categoryId===catId).map(s=>({value:s.id,label:s.name}))), [subs,catId]);
-  const selectedSub = subs.find(s => s.id === subId);
-  const gpsCount = items.filter((it:any)=>Number.isFinite(Number(it.lat??it.latitude)) && Number.isFinite(Number(it.lng??it.longitude))).length;
+  const buildWaFor = useCallback((it: RekapItem) => {
+    const subMeta = subs.find(s => s.id === it.subcategoryId);
+    const fields = subMeta?.format?.fields || [];
+    const templateWa = String((subMeta?.format as any)?.whatsappTemplate || (subMeta?.format as any)?.template || '').trim();
+    const header = String((subMeta?.format as any)?.whatsappHeader || '').trim();
+    const footer = String((subMeta?.format as any)?.whatsappFooter || '').trim();
+    const values: Record<string, string> = {};
+    for (const f of fields) values[f.key] = getVal(it, f.key);
+    const meta = {
+      reportId: String(it.reportId || ''),
+      jumlahFoto: String(it.jumlahFoto ?? 0),
+      folderUrl: String(it.folderDrive || ''),
+      tanggalSubmit: String(it.waktuSubmit || it.tanggal || ''),
+      kategori: catName(it.categoryId), subkategori: subName(it.subcategoryId),
+    };
+    const rendered = templateWa ? renderTemplateTokens(templateWa, values, meta) : '';
+    const photosLine = it.folderDrive ? `*Dokumentasi (${it.jumlahFoto ?? 0} foto):*\n${it.folderDrive}` : (!templateWa && (it.jumlahFoto ?? 0) > 0 ? `*Dokumentasi:* ${it.jumlahFoto ?? 0} foto` : '');
+    if (rendered) return [header, rendered, footer, photosLine].filter(Boolean).join('\n\n');
+    return String(it.rawText || getVal(it, 'lokasi') || it.reportId || 'Laporan SADEWA');
+  }, [subs, catName, subName]);
 
-  const formatFields = useMemo(() => {
-    if (selectedSub?.format?.fields?.length) return selectedSub.format.fields.map((f:any) => ({ key: f.key, label: f.label || f.key }));
-    return DEFAULT_FIELDS;
-  }, [selectedSub]);
+  const openWaFor = useCallback((it: RekapItem) => {
+    window.open(`https://wa.me/?text=${encodeURIComponent(buildWaFor(it))}`, '_blank', 'noopener,noreferrer');
+  }, [buildWaFor]);
 
-  const catName = (id:string) => cats.find(c=>c.id===id)?.name || id || '-';
-  const subName = (id:string) => subs.find(s=>s.id===id)?.name || id || '-';
+  const printBA = useCallback(async (it: RekapItem) => {
+    const ps = await loadPrintSet(true);
+    setPrintJob({ orientation: 'portrait', build: (opt) => buildBeritaAcara(it, { catName: catName(it.categoryId), subName: subName(it.subcategoryId) }, ps, opt) });
+  }, [loadPrintSet, catName, subName]);
+
+  const scopeNote = !isSuper ? `Akses dibatasi ke: ${(user?.categoryScopes || []).map(id => catName(id)).join(', ') || '(belum diatur)'}` : null;
+
+  const catOpts = useMemo(() => (isSuper ? [{ value: '', label: 'Semua kategori' }] : []).concat(cats.map(c => ({ value: c.id, label: c.name }))), [cats, isSuper]);
+  const subOpts = useMemo(() => [{ value: '', label: 'Semua subkategori' }].concat(subs.filter(s => !catId || s.categoryId === catId).map(s => ({ value: s.id, label: s.name }))), [subs, catId]);
+
+  const SortBtn = ({ col, label }: { col: SortKey; label: string }) => (
+    <button type="button" onClick={() => toggleSort(col)}
+      className={cn('inline-flex items-center gap-1 hover:text-blue-500 transition', sortKey === col ? 'text-blue-600 dark:text-blue-300' : '')}
+    >
+      {label}
+      {sortKey === col ? (sortDir === 'asc' ? <SortAsc className="w-3 h-3" /> : <SortDesc className="w-3 h-3" />) : null}
+    </button>
+  );
+
+  const allChecked = filtered.length > 0 && filtered.every(it => selRows.has(it.id));
+  const toggleAll = () => {
+    if (allChecked) setSelRows(new Set());
+    else setSelRows(new Set(filtered.map(it => it.id)));
+  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Stats bar */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { icon: FileText, label: 'Total Laporan', value: items.length, tone: 'blue' },
+          { icon: MapPin, label: 'Titik GPS', value: gpsCount, tone: 'emerald' },
+          { icon: ImageIcon, label: 'Total Foto', value: photoCount, tone: 'violet' },
+          { icon: CheckCircle2, label: 'Hasil Filter', value: filtered.length, tone: 'amber' },
+        ].map((s) => {
+          const I = s.icon;
+          const toneMap: Record<string, string> = {
+            blue: 'bg-blue-500/10 text-blue-600 dark:text-blue-300',
+            emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
+            violet: 'bg-violet-500/10 text-violet-600 dark:text-violet-300',
+            amber: 'bg-amber-500/10 text-amber-600 dark:text-amber-300',
+          };
+          return (
+            <div key={s.label} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{s.label}</div>
+                  <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-800 dark:text-slate-50">{s.value}</div>
+                </div>
+                <span className={cn('grid h-10 w-10 place-items-center rounded-xl', toneMap[s.tone])}><I className="h-5 w-5" /></span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Header aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          {scopeNote ? <p className="text-xs text-amber-500">{scopeNote}</p> : (
-            <p className="text-sm text-slate-500 dark:text-slate-400"><span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{items.length}</span> laporan<span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span><span className="font-semibold text-blue-600 dark:text-blue-400 tabular-nums">{gpsCount}</span> titik GPS</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={() => setShowCreate(true)} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition"><Plus className="w-4 h-4"/>Buat Laporan</button>
-          <button onClick={exportSheet} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 px-4 py-2.5 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/30 disabled:opacity-50"><Download className={cn('w-4 h-4', exporting&&'animate-pulse')}/>{exporting ? 'Mengekspor…' : 'Ekspor ke Google Sheet'}</button>
-          <button onClick={async () => { const ps = await loadPrintSet(true); setPrintJob({ orientation: 'landscape', build: (opt) => buildRekap(items, { catName: cats.find(c=>c.id===catId)?.name, subName: subs.find(s=>s.id===subId)?.name, start: dateRange.start, end: dateRange.end, scope: scopeNote || undefined }, ps, opt) }); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-sm"><Printer className="w-4 h-4"/>Cetak Rekap</button>
-          <button onClick={load} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60"><RefreshCw className={cn('w-4 h-4', loading&&'animate-spin')}/>Muat Ulang</button>
+        {scopeNote ? <p className="text-xs text-amber-500">{scopeNote}</p> : null}
+        <div className="flex items-center gap-2 flex-wrap ml-auto">
+          <button onClick={() => navigate('/input')} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition">
+            <Plus className="w-4 h-4" />Buat Laporan
+          </button>
+          <button onClick={exportSheet} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 px-4 py-2.5 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/30 disabled:opacity-50">
+            <Download className={cn('w-4 h-4', exporting && 'animate-pulse')} />{exporting ? 'Mengekspor…' : 'Google Sheet'}
+          </button>
+          <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
+            <Download className="w-4 h-4" />CSV
+          </button>
+          <button onClick={async () => { const ps = await loadPrintSet(true); setPrintJob({ orientation: 'landscape', build: (opt) => buildRekap(filtered, { catName: cats.find(c => c.id === catId)?.name, subName: subs.find(s => s.id === subId)?.name, start: dateRange.start, end: dateRange.end, scope: scopeNote || undefined }, ps, opt) }); }}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
+            <Printer className="w-4 h-4" />Cetak
+          </button>
+          <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
+            <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Muat Ulang
+          </button>
         </div>
       </div>
 
+      {/* Filter bar */}
       <div className="flex flex-wrap gap-x-3 gap-y-2 items-end rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-3 py-2.5 shadow-sm">
         <Filter className="w-3.5 h-3.5 text-slate-400 mb-1.5 shrink-0" />
-        <div className="block w-full sm:w-auto"><span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Kategori</span><div className="mt-0.5 w-full sm:min-w-[170px]"><Dropdown value={catId} onChange={v=>{setCatId(v); setSubId('');}} options={catOpts} /></div></div>
-        <div className="block w-full sm:w-auto"><span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Subkategori</span><div className="mt-0.5 w-full sm:min-w-[190px]"><Dropdown value={subId} onChange={setSubId} options={subOpts} /></div></div>
-        <div className="block w-full sm:w-auto"><span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Rentang Tanggal</span><div className="mt-0.5"><DateRangePicker start={dateRange.start} end={dateRange.end} onChange={setDateRange} /></div></div>
-        <div className="sm:ml-auto text-right text-[11px] text-slate-500">{selectedSub ? `Format: ${selectedSub.name}` : 'Format: umum'}</div>
+        <div className="block w-full sm:w-auto">
+          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Kategori</span>
+          <div className="mt-0.5 w-full sm:min-w-[160px]"><Dropdown value={catId} onChange={v => { setCatId(v); setSubId(''); }} options={catOpts} /></div>
+        </div>
+        <div className="block w-full sm:w-auto">
+          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Subkategori</span>
+          <div className="mt-0.5 w-full sm:min-w-[180px]"><Dropdown value={subId} onChange={setSubId} options={subOpts} /></div>
+        </div>
+        <div className="block w-full sm:w-auto">
+          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Rentang Tanggal</span>
+          <div className="mt-0.5"><DateRangePicker start={dateRange.start} end={dateRange.end} onChange={setDateRange} /></div>
+        </div>
+        <div className="relative block w-full sm:w-auto sm:min-w-[200px]">
+          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Cari</span>
+          <div className="mt-0.5 relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="ID, lokasi, pelapor…"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] py-2 pl-8 pr-3 text-sm focus:border-blue-500 focus:outline-none" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2 sm:ml-auto">
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700">
+            <button onClick={() => setViewMode('table')} className={cn('px-2.5 py-1.5 text-xs font-semibold rounded-l-lg transition', viewMode === 'table' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800')}>
+              Tabel
+            </button>
+            <button onClick={() => setViewMode('cards')} className={cn('px-2.5 py-1.5 text-xs font-semibold rounded-r-lg transition', viewMode === 'cards' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800')}>
+              Kartu
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-500">{selectedSub ? selectedSub.name : 'Format umum'}</span>
+        </div>
       </div>
 
       {msg && <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-4 py-3 text-sm">{msg}</div>}
-      {err && <div className="rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-3 text-sm">{err}</div>}
+      {err && <div className="rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 px-4 py-3 text-sm flex items-center gap-2"><span className="flex-1">{err}</span><button onClick={() => setErr('')}><X className="w-4 h-4" /></button></div>}
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-900/30 ws-hd">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><TableProperties className="w-3.5 h-3.5"/>Tabel Rekap {selectedSub ? `— ${selectedSub.name}` : '(semua / format umum)'} · kolom mengikuti header format</div>
-          <div className="text-[11px] text-slate-400">{formatFields.length} kolom format + meta</div>
+      {/* Bulk-action bar */}
+      {selRows.size > 0 && (
+        <div className="flex items-center gap-3 rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-4 py-2.5">
+          <span className="text-sm font-semibold text-blue-700 dark:text-blue-300">{selRows.size} laporan dipilih</span>
+          <button onClick={() => setSelRows(new Set())} className="text-xs text-blue-500 hover:underline">Batalkan pilihan</button>
         </div>
-        <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-[13px] border-collapse min-w-[980px]">
-            <thead className="bg-slate-100/80 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 text-[11px] uppercase tracking-wider sticky top-0 z-[1]">
-              <tr>
-                <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 w-[46px] whitespace-nowrap">No</th>
-                <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">ID Laporan</th>
-                <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Waktu Submit</th>
-                {!subId && <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Kategori / Sub</th>}
-                {formatFields.map(f => (
-                  <th key={f.key} className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap min-w-[140px]" title={f.label}>{f.label}</th>
-                ))}
-                <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Foto/GPS</th>
-                <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Status</th>
-                <th className="text-left px-3 py-2.5 font-bold border-b border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it:RekapItem, idx:number)=>{
-                const latv = Number(it.lat??it.latitude); const lngv = Number(it.lng??it.longitude); const has = Number.isFinite(latv) && Number.isFinite(lngv);
-                return (
-                  <tr key={it.id} className={cn('align-top hover:bg-blue-50/40 dark:hover:bg-slate-800/30 transition-colors', idx % 2 === 1 && 'bg-slate-50/40 dark:bg-slate-900/10')}>
-                    <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-400 tabular-nums">{idx+1}</td>
-                    <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap"><div className="font-semibold text-slate-700 dark:text-slate-200">{it.reportId||'-'}</div></td>
-                    <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap text-slate-500 text-[12px]">{it.waktuSubmit || (it.createdAt?.toDate ? it.createdAt.toDate().toLocaleString('id-ID') : '-') }</td>
-                    {!subId && <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">{catName(it.categoryId)} / {subName(it.subcategoryId)}</td>}
-                    {formatFields.map(f => {
-                      const val = getVal(it, f.key) || (f.key==='tanggal' ? (it.tanggal||'') : f.key==='lokasi' ? (it.lokasi||'') : f.key==='pelapor' ? (it.pelapor||'') : f.key==='kronologi' ? (it.kronologi||'') : f.key==='tindakan' ? (it.tindakan||'') : f.key==='keterangan' ? (it.keterangan||'') : '');
-                      return <td key={f.key} className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-700 dark:text-slate-300 max-w-[260px]"><div className="line-clamp-3 whitespace-pre-wrap break-words" title={val}>{val || <span className="text-slate-300 dark:text-slate-600">-</span>}</div></td>;
-                    })}
-                    <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap"><div className="flex items-center gap-1.5 flex-wrap"><button onClick={()=>openPhotos(it)} className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"><ImageIcon className="w-3.5 h-3.5"/>{it.jumlahFoto ?? '-'}</button>{has && <span title={`Koordinat: ${latv.toFixed(5)}, ${lngv.toFixed(5)}`} className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"><MapPin className="w-2.5 h-2.5"/>GPS</span>}</div></td>
-                    <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap"><span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold">{it.status||'TERSIMPAN'}</span></td>
-                    <td className="px-3 py-2.5 border-b border-slate-100 dark:border-slate-800/80"><div className="grid grid-cols-2 gap-0.5 w-max">
-                      <button onClick={async ()=>{ const ps = await loadPrintSet(true); setPrintJob({ orientation: 'portrait', build: (opt) => buildBeritaAcara(it, { catName: catName(it.categoryId), subName: subName(it.subcategoryId) }, ps, opt) }); }} title="Cetak Berita Acara" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-violet-500"><FileSignature className="w-4 h-4"/></button>
-                      {it.folderDrive && <a href={it.folderDrive} target="_blank" rel="noreferrer" title="Buka Drive" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-blue-500"><ExternalLink className="w-4 h-4"/></a>}
-                      <button onClick={()=>openEdit(it)} title="Edit" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-amber-500"><Pencil className="w-4 h-4"/></button>
-                      <button onClick={()=>setTrashItem(it)} title="Hapus ke Sampah" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-rose-500"><Trash2 className="w-4 h-4"/></button>
-                    </div></td>
+      )}
+
+      {/* Table view */}
+      {viewMode === 'table' && (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/60 dark:bg-slate-900/30">
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <TableProperties className="w-3.5 h-3.5" />
+              Rekap {selectedSub ? `— ${selectedSub.name}` : '(semua)'}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">{filtered.length} laporan · {formatFields.length} kolom</span>
+            </div>
+          </div>
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-[13px] border-collapse min-w-[1100px]">
+              <thead className="bg-slate-100/80 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 text-[11px] uppercase tracking-wider sticky top-0 z-[1]">
+                <tr>
+                  <th className="px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 w-10">
+                    <input type="checkbox" checked={allChecked} onChange={toggleAll}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500/30" />
+                  </th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 w-10">No</th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">
+                    <SortBtn col="reportId" label="ID Laporan" />
+                  </th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">
+                    <SortBtn col="waktuSubmit" label="Waktu Submit" />
+                  </th>
+                  {!subId && <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Kategori / Sub</th>}
+                  {formatFields.map(f => (
+                    <th key={f.key} className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap min-w-[140px]" title={f.label}>
+                      {f.label}
+                    </th>
+                  ))}
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Foto/GPS</th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Status</th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((it: RekapItem, idx: number) => {
+                  const latv = Number(it.lat ?? it.latitude);
+                  const lngv = Number(it.lng ?? it.longitude);
+                  const hasGps = Number.isFinite(latv) && Number.isFinite(lngv);
+                  const checked = selRows.has(it.id);
+                  return (
+                    <tr key={it.id} className={cn('align-top transition-colors', checked ? 'bg-blue-50/60 dark:bg-blue-900/10' : 'hover:bg-blue-50/30 dark:hover:bg-slate-800/20', idx % 2 === 1 && !checked ? 'bg-slate-50/40 dark:bg-slate-900/10' : '')}>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-center">
+                        <input type="checkbox" checked={checked} onChange={() => setSelRows(s => { const n = new Set(s); n.has(it.id) ? n.delete(it.id) : n.add(it.id); return n; })}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500/30" />
+                      </td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-400 tabular-nums">{idx + 1}</td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap">
+                        <button type="button" onClick={() => setDetailItem(it)} className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">{it.reportId || '-'}</button>
+                      </td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap text-slate-500 text-[12px]">{it.waktuSubmit || '-'}</td>
+                      {!subId && <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">{catName(it.categoryId)} / {subName(it.subcategoryId)}</td>}
+                      {formatFields.map(f => {
+                        const rawVal = getVal(it, f.key) || (f.key === 'tanggal' ? it.tanggal : f.key === 'lokasi' ? it.lokasi : f.key === 'pelapor' ? it.pelapor : '') || '';
+                        const displayVal = formatCellValue(f.key, rawVal);
+                        const isLoc = f.type === 'location' || /^lokasi$/.test(f.key);
+                        return (
+                          <td key={f.key} className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-700 dark:text-slate-300 max-w-[260px]">
+                            <div className="line-clamp-3 whitespace-pre-wrap break-words" title={displayVal}>
+                              {displayVal || <span className="text-slate-300 dark:text-slate-600">—</span>}
+                              {isLoc && hasGps ? (
+                                <span className="ml-1 inline-block">
+                                  <LocationModal lat={latv} lng={lngv} lokasi={displayVal} reportId={it.reportId} />
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap">
+                        <div className="flex flex-col gap-1">
+                          <button onClick={() => openPhotos(it)} className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline text-[12px]">
+                            <ImageIcon className="w-3.5 h-3.5" />{it.jumlahFoto ?? 0} foto
+                          </button>
+                          {hasGps && <LocationModal lat={latv} lng={lngv} lokasi={it.lokasi} reportId={it.reportId} />}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold">{it.status || 'TERSIMPAN'}</span>
+                      </td>
+                      <td className="px-3 py-2.5 border-b border-slate-100 dark:border-slate-800/80">
+                        <div className="flex items-center gap-0.5">
+                          <button onClick={() => setDetailItem(it)} title="Lihat detail" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-blue-500"><Eye className="w-4 h-4" /></button>
+                          <button onClick={() => void printBA(it)} title="Cetak Berita Acara" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-violet-500"><FileSignature className="w-4 h-4" /></button>
+                          <button onClick={() => openWaFor(it)} title="Kirim WhatsApp" className="p-1.5 rounded-lg hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-500"><WhatsAppIcon className="w-4 h-4" /></button>
+                          {it.folderDrive && <a href={it.folderDrive} target="_blank" rel="noreferrer" title="Buka Drive" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-blue-500"><ExternalLink className="w-4 h-4" /></a>}
+                          <button onClick={() => openEdit(it)} title="Edit" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-amber-500"><Pencil className="w-4 h-4" /></button>
+                          <button onClick={() => setTrashItem(it)} title="Hapus ke Sampah" className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-rose-500"><Trash2 className="w-4 h-4" /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!filtered.length && !loading && (
+                  <tr>
+                    <td colSpan={formatFields.length + (subId ? 7 : 9)} className="px-4 py-14 text-center text-slate-500">
+                      <BarChart3 className="mx-auto mb-2 h-7 w-7 text-slate-300 dark:text-slate-600" />
+                      {q ? `Tidak ditemukan laporan yang cocok dengan "${q}".` : 'Belum ada data rekap pada filter ini.'}
+                    </td>
                   </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Cards view */}
+      {viewMode === 'cards' && (
+        <div>
+          {!filtered.length && !loading ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-slate-500">
+              <BarChart3 className="mx-auto mb-2 h-7 w-7 text-slate-300 dark:text-slate-600" />
+              {q ? `Tidak ditemukan laporan yang cocok dengan "${q}".` : 'Belum ada data rekap pada filter ini.'}
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {filtered.map((it: RekapItem) => {
+                const latv = Number(it.lat ?? it.latitude);
+                const lngv = Number(it.lng ?? it.longitude);
+                const hasGps = Number.isFinite(latv) && Number.isFinite(lngv);
+                const topFields = formatFields.slice(0, 4);
+                return (
+                  <div key={it.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden hover:shadow-md transition-shadow">
+                    <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+                      <div className="min-w-0">
+                        <button type="button" onClick={() => setDetailItem(it)} className="font-bold text-sm text-blue-600 dark:text-blue-400 hover:underline truncate block">{it.reportId || '-'}</button>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{catName(it.categoryId)} · {subName(it.subcategoryId)}</div>
+                      </div>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold shrink-0">{it.status || 'TERSIMPAN'}</span>
+                    </div>
+                    <div className="px-4 py-3 space-y-2">
+                      {topFields.map(f => {
+                        const val = formatCellValue(f.key, getVal(it, f.key));
+                        if (!val) return null;
+                        return (
+                          <div key={f.key} className="text-xs">
+                            <span className="font-semibold text-slate-500">{f.label}: </span>
+                            <span className="text-slate-700 dark:text-slate-200 line-clamp-2">{val}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20">
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => openPhotos(it)} className="inline-flex items-center gap-1 text-[11px] text-blue-500 hover:underline">
+                          <ImageIcon className="w-3.5 h-3.5" />{it.jumlahFoto ?? 0}
+                        </button>
+                        {hasGps && <LocationModal lat={latv} lng={lngv} lokasi={it.lokasi} reportId={it.reportId} />}
+                        <span className="text-[11px] text-slate-400">{it.waktuSubmit ? it.waktuSubmit.slice(0, 16) : '-'}</span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button onClick={() => openEdit(it)} className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-amber-500"><Pencil className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => openWaFor(it)} className="p-1.5 rounded-lg hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-500"><WhatsAppIcon className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => setTrashItem(it)} className="p-1.5 rounded-lg hover:bg-rose-500/10 text-slate-400 hover:text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
-              {!items.length && !loading && <tr><td colSpan={formatFields.length + (subId?6:7)} className="px-4 py-12 text-center text-slate-500">Belum ada data rekap pada filter ini. Laporan dari SADEWA akan muncul di sini (kolom mengikuti header format).</td></tr>}
-            </tbody>
-          </table>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
-      <Modal open={!!editItem} onClose={()=>setEditItem(null)} title={`Edit Laporan ${editItem?.reportId||''}`} icon={<Pencil className="w-4 h-4 text-amber-400"/>} size="lg"
-        footer={<><button onClick={()=>setEditItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button><button disabled={busy} onClick={saveEdit} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50"><Save className="w-4 h-4"/>Simpan</button></>}>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <Field label="Lokasi" value={editForm.lokasi||''} onChange={v=>setEditForm({...editForm,lokasi:v})} />
-          <Field label="Tanggal" value={editForm.tanggal||''} onChange={v=>setEditForm({...editForm,tanggal:v})} />
-          <Field label="Pelapor" value={editForm.pelapor||''} onChange={v=>setEditForm({...editForm,pelapor:v})} />
-          <Field label="Status" value={editForm.status||''} onChange={v=>setEditForm({...editForm,status:v})} />
-          <div className="sm:col-span-2"><TextArea label="Kronologi" value={editForm.kronologi||''} onChange={v=>setEditForm({...editForm,kronologi:v})} /></div>
-          <div className="sm:col-span-2"><TextArea label="Tindakan" value={editForm.tindakan||''} onChange={v=>setEditForm({...editForm,tindakan:v})} /></div>
-          <div className="sm:col-span-2"><TextArea label="Keterangan" value={editForm.keterangan||''} onChange={v=>setEditForm({...editForm,keterangan:v})} rows={2} /></div>
+      {/* Detail modal */}
+      <DetailModal
+        item={detailItem}
+        cats={cats}
+        subs={subs}
+        formatFields={formatFields}
+        onClose={() => setDetailItem(null)}
+        onEdit={(it) => { setDetailItem(null); openEdit(it); }}
+        onTrash={(it) => { setDetailItem(null); setTrashItem(it); }}
+        onWa={openWaFor}
+        onPrintBA={printBA}
+        loadPrintSet={loadPrintSet}
+      />
+
+      {/* Edit modal — kolom dari format */}
+      <Modal open={!!editItem} onClose={() => setEditItem(null)} title={`Edit Laporan ${editItem?.reportId || ''}`} icon={<Pencil className="w-4 h-4 text-amber-400" />} size="xl"
+        footer={<>
+          <button onClick={() => setEditItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button>
+          <button disabled={busy} onClick={saveEdit} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50"><Save className="w-4 h-4" />Simpan</button>
+        </>}
+      >
+        <div className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            {formatFields.map(f => {
+              const type = (f as any).type || 'text';
+              const val = editForm[f.key] || '';
+              const set = (v: string) => setEditForm(prev => ({ ...prev, [f.key]: v }));
+              return (
+                <label key={f.key} className={cn('block', type === 'multiline' && 'sm:col-span-2')}>
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase">{f.label}</span>
+                  {type === 'multiline' ? (
+                    <textarea rows={3} value={val} onChange={e => set(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm custom-scrollbar focus:border-blue-500 focus:outline-none" />
+                  ) : type === 'date' ? (
+                    <DatePicker value={/^\d{4}-\d{2}-\d{2}$/.test(val) ? val : ''} onChange={set} className="mt-1" />
+                  ) : (
+                    <input type="text" value={val} onChange={e => set(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none" />
+                  )}
+                </label>
+              );
+            })}
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase">Status</span>
+              <Dropdown value={editForm.status || 'TERSIMPAN'} onChange={v => setEditForm(prev => ({ ...prev, status: v }))}
+                options={['TERSIMPAN', 'DIPROSES', 'SELESAI', 'DIBATALKAN'].map(s => ({ value: s, label: s }))} />
+            </label>
+          </div>
+          {editItem?.folderDrive && <div className="text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a> · Tersimpan di Firestore.</div>}
         </div>
-        {editItem?.folderDrive && <div className="mt-3 text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a> · Disimpan ke database Firestore (utama). Foto tetap di Google Drive.</div>}
       </Modal>
 
-      <Modal open={!!trashItem} onClose={()=>setTrashItem(null)} title="Pindahkan ke Sampah" icon={<AlertTriangle className="w-4 h-4 text-amber-400"/>} size="sm"
-        footer={<><button onClick={()=>setTrashItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button><button disabled={busy} onClick={doTrash} className="rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Pindahkan ke Sampah</button></>}>
-        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b> di Firestore. File/folder Drive (jika ada) akan dicoba dipindahkan ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
+      {/* Trash confirm */}
+      <Modal open={!!trashItem} onClose={() => setTrashItem(null)} title="Pindahkan ke Sampah" icon={<AlertTriangle className="w-4 h-4 text-amber-400" />} size="sm"
+        footer={<>
+          <button onClick={() => setTrashItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button>
+          <button disabled={busy} onClick={() => void doTrash()} className="rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Pindahkan ke Sampah</button>
+        </>}>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b> (Firestore). File/folder Drive dicoba dipindahkan ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
       </Modal>
 
-      <ImageLightbox open={lb.open} images={lb.images} index={lb.index} onClose={()=>setLb(s=>({...s,open:false}))} onIndex={i=>setLb(s=>({...s,index:i}))} />
-      <PrintPreviewModal open={!!printJob} onClose={()=>setPrintJob(null)} build={printJob?.build || (()=>null)} defaultOrientation={printJob?.orientation || 'portrait'} />
-
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Buat Laporan" icon={<Plus className="w-4 h-4 text-blue-400"/>} size="full"
-        footer={<button onClick={() => setShowCreate(false)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Tutup</button>}>
-        <Suspense fallback={<div className="py-10 text-center text-sm text-slate-500">Memuat formulir…</div>}>
-          <InputLaporan embedded onDone={() => { setShowCreate(false); load(); }} />
-        </Suspense>
-      </Modal>
+      <ImageLightbox open={lb.open} images={lb.images} index={lb.index} onClose={() => setLb(s => ({ ...s, open: false }))} onIndex={i => setLb(s => ({ ...s, index: i }))} />
+      <PrintPreviewModal open={!!printJob} onClose={() => setPrintJob(null)} build={printJob?.build || (() => null)} defaultOrientation={printJob?.orientation || 'portrait'} />
     </div>
   );
-}
-
-function Field({ label, value, onChange }: { label:string; value:string; onChange:(v:string)=>void }) {
-  return <label className="block"><span className="text-[11px] font-semibold text-slate-500 uppercase">{label}</span><input value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none" /></label>;
-}
-function TextArea({ label, value, onChange, rows=3 }: { label:string; value:string; onChange:(v:string)=>void; rows?:number }) {
-  return <label className="block"><span className="text-[11px] font-semibold text-slate-500 uppercase">{label}</span><textarea rows={rows} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm custom-scrollbar focus:border-blue-500 focus:outline-none" /></label>;
 }
