@@ -223,9 +223,6 @@ export function labelAnchorOfFeature(feature: RegionFeature): LabelAnchor {
   return best;
 }
 
-export function regionIndex(features: RegionFeature[]): Map<string, RegionFeature> {
-  return new Map(features.map((f) => [f.properties.id, f]));
-}
 
 /* -------------------------------------------------------------------------- */
 /* Warna & skor                                                                */

@@ -97,11 +97,6 @@ export function renderTemplateTokens(template: string, values: Record<string, un
   }).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Daftar token yang tersedia untuk sebuah format (kolom + meta). */
-export function templateTokens(fields: DynamicFormatField[]): string[] {
-  const keys = fields.map((f) => f.key).filter(Boolean);
-  return Array.from(new Set([...keys, 'reportId', 'jumlahFoto', 'folderUrl', 'tanggalSubmit', 'kategori', 'subkategori']));
-}
 
 /** Teks WhatsApp final: template per format bila ada, kalau tidak rakit dari kolom. */
 export function buildDynamicText(
