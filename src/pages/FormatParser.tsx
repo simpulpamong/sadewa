@@ -440,6 +440,15 @@ export default function FormatParser() {
     dialog.toast(`${aliasSuggestions(f).length} alias diisi untuk kolom "${f.label}".`, 'success');
   };
 
+  /* Auto-petakan template dari kolom saat template masih kosong */
+  useEffect(() => {
+    if (!sub) return;
+    if ((waTemplate || template).trim()) return;
+    if (!fields.length) return;
+    setMainTemplate(defaultWaTemplate(fields, sub?.name || 'Laporan'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sub?.id, fields.length]);
+
   /* ---------------------------------------------------------------- operasi template */
 
   const setMainTemplate = (v: string) => { setTemplate(v); setWaTemplate(v); };
@@ -767,20 +776,11 @@ export default function FormatParser() {
                     <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
                       <WhatsAppIcon className="h-4 w-4 text-emerald-500" />Template Pesan (WhatsApp)
                     </span>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={buildTemplate}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 transition">
-                        <Sparkles className="h-3.5 w-3.5" />Susun dari kolom
-                      </button>
-                      <button type="button" onClick={deriveFromTemplate}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2.5 py-1.5 text-xs font-semibold text-violet-600 dark:text-violet-300 hover:bg-violet-500/20 transition">
-                        <Wand2 className="h-3.5 w-3.5" />Ambil kolom dari template
-                      </button>
-                    </div>
+                    <button type="button" onClick={buildTemplate}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 transition">
+                      <Sparkles className="h-3.5 w-3.5" />Susun dari kolom
+                    </button>
                   </div>
-                  <p className="mb-2 text-xs text-slate-500">
-                    Satu template untuk teks laporan/WhatsApp. Token <code className="rounded bg-slate-100 dark:bg-slate-800 px-1 text-[11px]">{'{key}'}</code> otomatis diisi dari form (contoh: <code className="text-[11px]">{'{tanggal}'}</code>, <code className="text-[11px]">{'{waktu}'}</code>, <code className="text-[11px]">{'{lokasi}'}</code>). Token meta: <code className="text-[11px]">{'{reportId}'}</code>, <code className="text-[11px]">{'{jumlahFoto}'}</code>, <code className="text-[11px]">{'{folderUrl}'}</code>, <code className="text-[11px]">{'{tanggalSubmit}'}</code>.
-                  </p>
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {fields.map(f => (
                       <button key={`tok-${f.key}`} type="button" onClick={() => setMainTemplate((waTemplate || template) + `{${f.key}}`)}
