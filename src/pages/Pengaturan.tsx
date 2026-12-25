@@ -1,21 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Users, Link2, Loader2, XCircle, Pencil } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Users, Link2, Loader2, XCircle, Pencil, BookOpen, RefreshCw } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Modal, Switch, useDialog } from '@/components/ui';
 import { useInstallPrompt } from '@/lib/useInstallPrompt';
 import { DEFAULT_PRINT_SETTINGS, KOP_BUILTIN_LOGOS, mergePrintSettings, normalizeKopLogoValue, resolveKopLogoSrc, type PrintSettings } from '@/lib/printSettings';
 import { cn } from '@/lib/cn';
-import Pengguna from './Pengguna';
 
-type Tab = 'profil' | 'cetak' | 'pengguna' | 'tentang';
+type Tab = 'profil' | 'cetak' | 'tentang';
 
 function Card({ children, className='' }: { children: React.ReactNode; className?: string }) {
   return <div className={cn('rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm', className)}>{children}</div>;
 }
 function CardHead({ title, desc }: { title: string; desc?: string }) {
-  return <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 ws-hd"><div className="font-bold text-slate-800 dark:text-slate-100">{title}</div>{desc && <div className="text-xs text-slate-500 mt-0.5">{desc}</div>}</div>;
+  return <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 ws-hd rounded-t-[15px]"><div className="font-bold text-slate-800 dark:text-slate-100">{title}</div>{desc && <div className="text-xs text-slate-500 mt-0.5">{desc}</div>}</div>;
 }
 function Notice({ ok, text }: { ok: boolean; text: string }) {
   if (!text) return null;
@@ -29,15 +28,32 @@ export default function Pengaturan() {
   const { user, token, isSuper, refresh } = useAuth();
   const dialog = useDialog();
   const pwa = useInstallPrompt();
-  const location = useLocation();
   const navigate = useNavigate();
-  const tabFromUrl = (() => {
-    const t = new URLSearchParams(location.search).get('tab');
-    if (t === 'cetak' || t === 'pengguna' || t === 'tentang' || t === 'profil') return t as Tab;
-    return 'profil' as Tab;
-  })();
-  const [tab, setTab] = useState<Tab>(tabFromUrl);
-  useEffect(() => { setTab(tabFromUrl); }, [tabFromUrl]);
+  const params = useParams();
+  const rawTab = String(params.tab || sessionStorage.getItem('sadewa-admin:pengaturan:tab') || 'profil');
+  const tab: Tab = (rawTab === 'cetak' || rawTab === 'tentang' || rawTab === 'profil') ? (rawTab as Tab) : 'profil';
+  const setTab = (next: Tab) => {
+    try { sessionStorage.setItem('sadewa-admin:pengaturan:tab', next); } catch {}
+    navigate(next === 'profil' ? '/pengaturan/profil' : `/pengaturan/${next}`, { replace: true });
+  };
+  const [sysUsage, setSysUsage] = useState<any>(null);
+  const [sysLoading, setSysLoading] = useState(false);
+
+  const loadSysUsage = async () => {
+    if (!isSuper) return;
+    setSysLoading(true);
+    try {
+      const req = api<any>('/api/admin/system-usage', { headers: authHeaders(token), fresh: true } as any);
+      const r = await Promise.race([
+        req,
+        new Promise<any>((_, rej) => setTimeout(() => rej(new Error('Permintaan timeout. Coba lagi.')), 12000)),
+      ]);
+      setSysUsage(r?.success ? r : { error: r?.message || 'Gagal memuat kapasitas.' });
+    } catch (e: any) {
+      setSysUsage({ drive: { error: e?.message || 'Gagal memeriksa kapasitas.' }, firestore: { error: e?.message || 'Gagal memeriksa kapasitas.' }, timestamp: new Date().toISOString() });
+    } finally { setSysLoading(false); }
+  };
+  useEffect(() => { if (isSuper) void loadSysUsage(); }, [isSuper, token]); // eslint-disable-line react-hooks/exhaustive-deps
   const [displayName, setDisplayName] = useState((user as any)?.displayName || '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ok:boolean;text:string}|null>(null);
@@ -168,7 +184,6 @@ export default function Pengaturan() {
   const tabs: {id:Tab; label:string; icon:any}[] = [
     { id:'profil', label:'Profil & Akun', icon: UserRound },
     { id:'cetak', label:'Format Cetak / Kop', icon: Printer },
-    ...(isSuper ? [{ id:'pengguna' as Tab, label:'Pengguna & Role', icon: Users }] : []),
     { id:'tentang', label:'Tentang Sistem', icon: Info },
   ];
 
@@ -208,7 +223,7 @@ export default function Pengaturan() {
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {tabs.map((t, idx)=>{ const I=t.icon; const on=tab===t.id; const lastOdd = idx === tabs.length - 1 && tabs.length % 2 === 1; return (
-          <button key={t.id} onClick={()=>{ setTab(t.id); navigate(`/pengaturan?tab=${t.id}`, { replace: true }); }} className={cn('inline-flex w-full sm:w-auto items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-[13px] sm:text-sm font-semibold border transition-all text-center', lastOdd && 'col-span-2 sm:col-span-1', on?'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-600/20':'bg-white dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60')}>
+          <button key={t.id} onClick={()=>{ setTab(t.id); }} className={cn('inline-flex w-full sm:w-auto items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-[13px] sm:text-sm font-semibold border transition-all text-center', lastOdd && 'col-span-2 sm:col-span-1', on?'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-600/20':'bg-white dark:bg-slate-800/50 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60')}>
             <I className="w-4 h-4 shrink-0"/><span className="truncate">{t.label}</span>
           </button>
         );})}
@@ -259,20 +274,7 @@ export default function Pengaturan() {
             </div>
           </Card>
 
-          <Card>
-            <CardHead title="Informasi Akun" desc="Detail akses dan keamanan akun Anda." />
-            <div className="p-5 space-y-3 text-sm">
-              {[['Username', `@${user?.username||'-'}`], ['Nama', (user as any)?.displayName || user?.username || '-'], ['Peran', isSuper?'Superadmin':'Admin'], ['Cakupan', roleLabel]].map(([k,v])=>(
-                <div key={String(k)} className="flex items-start justify-between gap-4 py-2.5 border-b border-slate-100 dark:border-slate-800/80 last:border-0">
-                  <span className="text-slate-500 shrink-0">{k}</span>
-                  <span className="font-semibold text-slate-700 dark:text-slate-200 text-right">{v}</span>
-                </div>
-              ))}
-              <div className={cn('mt-2 rounded-xl border px-3.5 py-3 text-xs flex items-start gap-2', isSuper?'border-violet-200 dark:border-violet-900/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300':'border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300')}>
-                <Shield className="w-4 h-4 shrink-0 mt-0.5"/><span>{isSuper ? 'Akses penuh ke seluruh fitur dan pengelolaan pengguna.' : 'Akses dibatasi sesuai scope kategori yang diberikan superadmin.'}</span>
-              </div>
-            </div>
-          </Card>
+
         </div>
       )}
 
@@ -334,13 +336,14 @@ export default function Pengaturan() {
         </form>
       )}
 
-      {tab === 'pengguna' && isSuper && (
-        <Pengguna embedded />
-      )}
-
       {tab === 'tentang' && (
-        <div className="grid lg:grid-cols-2 gap-5">
-          <Card>
+        <div className="space-y-5">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => navigate('/panduan')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><BookOpen className="h-3.5 w-3.5" />Buka Panduan Operasional</button>
+          <button type="button" onClick={() => navigate('/statistik')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><Palette className="h-3.5 w-3.5" />Buka Statistik Laporan</button>
+          {isSuper ? <button type="button" onClick={() => navigate('/pengguna')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><Shield className="h-3.5 w-3.5" />Kelola Pengguna &amp; Role</button> : null}
+        </div>
+        <div className="grid lg:grid-cols-2 gap-5">          <Card>
             <CardHead title="Tentang Sistem" desc="SADEWA — Sistem Aksi dan Evaluasi Praja Wibawa." />
             <div className="p-5">
               <div className="flex items-center gap-4 mb-4">
@@ -356,13 +359,100 @@ export default function Pengaturan() {
               {[
                 {i:Server,t:'Firestore',d:'Database utama: kategori, format/parser, rekap laporan, pengguna, pengaturan'},
                 {i:Server,t:'Google Drive',d:'Penyimpanan foto & folder dokumentasi (Drive API v3)'},
-                {i:Server,t:'Google Sheets',d:'Ekspor rekap/backup (opsional, dibuat dari Firestore)'},
-                {i:Server,t:'Apps Script',d:'Opsional untuk integrasi eksternal/legacy'},
-                {i:Palette,t:'Peta',d:'Titik GPS/EXIF (Leaflet, modal + Google Maps)'},
-                {i:Shield,t:'Akses',d:'Superadmin & Admin (scope kategori)'},
+                {i:Server,t:'Google Sheets',d:'Ekspor rekap/backup (opsional, dibuat dari Firestore — kolom selalu selaras format)'},
+                {i:Server,t:'Apps Script',d:'Opsional untuk integrasi eksternal/legacy & generate ID laporan'},
+                {i:Palette,t:'Peta Leaflet',d:'Titik GPS/EXIF (Leaflet, modal peta embed + Google Maps)'},
+                {i:Shield,t:'Akses',d:'Superadmin & Admin (scope kategori, tidak bisa eskalasi diri sendiri)'},
               ].map(x=>{ const I=x.i; return <div key={x.t} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex gap-3"><span className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0 text-slate-500"><I className="w-4 h-4"/></span><div><div className="text-sm font-semibold text-slate-700 dark:text-slate-200">{x.t}</div><div className="text-[11px] text-slate-500 leading-snug mt-0.5">{x.d}</div></div></div>; })}
             </div>
           </Card>
+        </div>
+
+        {/* Kapasitas Drive & Firestore */}
+        {isSuper && (
+          <Card>
+            <CardHead title="Kapasitas Penyimpanan" desc="Penggunaan Google Drive dan Firestore database." />
+            <div className="p-5 space-y-4">
+              {!sysUsage && !sysLoading && (
+                <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-slate-500">
+                  <Server className="h-8 w-8 text-slate-200 dark:text-slate-700" />
+                  <p>Klik tombol untuk memeriksa kapasitas penyimpanan.</p>
+                  <button type="button" onClick={loadSysUsage}
+                    className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 transition">
+                    <Server className="h-4 w-4" />Periksa Kapasitas
+                  </button>
+                </div>
+              )}
+              {sysLoading && (
+                <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
+                  <Loader2 className="h-5 w-5 animate-spin text-blue-500" />Memeriksa kapasitas…
+                </div>
+              )}
+              {sysUsage && !sysLoading && (
+                <div className="space-y-4">
+                  {/* Google Drive */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <Server className="h-4 w-4 text-blue-500" />Google Drive
+                      </span>
+                      <button type="button" onClick={loadSysUsage} className="text-xs font-semibold text-blue-500 hover:underline flex items-center gap-1">
+                        <RefreshCw className="h-3 w-3" />Perbarui
+                      </button>
+                    </div>
+                    {sysUsage.drive?.error ? (
+                      <div className="rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-500/10 px-3.5 py-3 text-xs text-amber-700 dark:text-amber-300">{sysUsage.drive.error}</div>
+                    ) : sysUsage.drive ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-slate-600 dark:text-slate-300">Terpakai</span>
+                          <span className="font-bold text-slate-800 dark:text-slate-100">{sysUsage.drive.usedGb} GB</span>
+                        </div>
+                        {sysUsage.drive.totalGb && (
+                          <>
+                            <div className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                              <div className="h-full rounded-full bg-blue-500 transition-all"
+                                style={{ width: `${Math.min(100, sysUsage.drive.percentUsed || 0)}%` }} />
+                            </div>
+                            <div className="flex items-center justify-between text-xs text-slate-500">
+                              <span>{sysUsage.drive.percentUsed}% terpakai</span>
+                              <span>Total {sysUsage.drive.totalGb} GB</span>
+                            </div>
+                          </>
+                        )}
+                        {sysUsage.drive.note && <p className="text-xs text-slate-500">{sysUsage.drive.note}</p>}
+                        {sysUsage.drive.userEmail && <p className="text-xs text-slate-400">Akun Drive: {sysUsage.drive.userEmail}</p>}
+                      </div>
+                    ) : null}
+                  </div>
+                  {/* Firestore */}
+                  <div className="border-t border-slate-100 dark:border-slate-800 pt-4">
+                    <div className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mb-2">
+                      <Server className="h-4 w-4 text-violet-500" />Firestore Database
+                    </div>
+                    {sysUsage.firestore?.error ? (
+                      <div className="rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-3 text-xs text-rose-700 dark:text-rose-300">{sysUsage.firestore.error}</div>
+                    ) : sysUsage.firestore ? (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          {Object.entries(sysUsage.firestore.collections || {}).map(([k, v]) => (
+                            <div key={k} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-3 py-2">
+                              <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">{k}</div>
+                              <div className="mt-0.5 text-sm font-bold text-slate-800 dark:text-slate-100 tabular-nums">{String(v)} dok</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-xs text-slate-500">Total: <b>{sysUsage.firestore.totalDocs}</b> dokumen · Plan: <b>{sysUsage.firestore.plan}</b></div>
+                        {sysUsage.firestore.note && <p className="text-xs text-slate-400">{sysUsage.firestore.note}</p>}
+                      </div>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-slate-400">Diperbarui: {sysUsage.timestamp ? new Date(sysUsage.timestamp).toLocaleString('id-ID') : '-'}</p>
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
         </div>
       )}
 
@@ -440,11 +530,11 @@ function KopLogo({ label, value, canEdit, onChange }: { side?: 'left' | 'right';
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             {KOP_BUILTIN_LOGOS.map(p => {
-              const active = norm === p.key;
+              const active = norm === p.value;
               return (
-                <button key={p.key} type="button" disabled={!canEdit} onClick={()=>onChange(p.key)} title={p.label}
+                <button key={p.value} type="button" disabled={!canEdit} onClick={()=>onChange(p.value)} title={p.label}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${active ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 ring-1 ring-blue-500' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300 disabled:opacity-50'}`}>
-                  <img src={p.src} alt="" className="w-4 h-4 object-contain"/>{p.label}
+                  {p.src ? <img src={p.src} alt="" className="w-4 h-4 object-contain"/> : null}{p.label}
                 </button>
               );
             })}

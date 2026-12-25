@@ -4,13 +4,18 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { DialogProvider } from './components/ui';
 import Login from './pages/Login';
 import Layout from './components/Layout';
+import { PageSkeleton } from './components/PageSkeleton';
 
-const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Beranda = lazy(() => import('./pages/Beranda'));
+const InputLaporan = lazy(() => import('./pages/InputLaporan'));
 const Rekap = lazy(() => import('./pages/Rekap'));
-
-const Kategori = lazy(() => import('./pages/Kategori'));
-const Peta = lazy(() => import('./pages/Peta'));
+const PetaLaporan = lazy(() => import('./pages/PetaLaporan'));
+const PemetaanKerawanan = lazy(() => import('./pages/PemetaanKerawanan'));
+const KategoriFolder = lazy(() => import('./pages/KategoriFolder'));
+const FormatParser = lazy(() => import('./pages/FormatParser'));
 const Sampah = lazy(() => import('./pages/Sampah'));
+const Panduan = lazy(() => import('./pages/Panduan'));
+const Pengguna = lazy(() => import('./pages/Pengguna'));
 const Pengaturan = lazy(() => import('./pages/Pengaturan'));
 
 class AppErrorBoundary extends React.Component<React.PropsWithChildren, { error: Error | null }> {
@@ -58,16 +63,24 @@ function RoutesInner() {
       <Route path="/login" element={user ? <Navigate to="/beranda" replace /> : <Login />} />
       <Route element={<Guard><Layout /></Guard>}>
         <Route index element={<Navigate to="/beranda" replace />} />
-        <Route path="beranda" element={<Dashboard />} />
-        <Route path="input" element={<Navigate to="/rekap?buat=1" replace />} />
+        <Route path="beranda" element={<Beranda />} />
+        <Route path="input" element={<InputLaporan />} />
         <Route path="rekap" element={<Rekap />} />
-        <Route path="peta" element={<Peta initialTab="peta" />} />
-        <Route path="pemetaan" element={<Peta initialTab="pemetaan" />} />
-        <Route path="kategori" element={<Kategori />} />
-        <Route path="format" element={<Navigate to="/kategori?tab=format" replace />} />
+        {/* Statistik redirect ke beranda — grafik sudah ada di dashboard */}
+        <Route path="statistik" element={<Navigate to="/beranda" replace />} />
+        <Route path="peta" element={<PetaLaporan />} />
+        <Route path="pemetaan" element={<PemetaanKerawanan />} />
+        <Route path="kategori" element={<KategoriFolder />} />
+        <Route path="kategori/:tab" element={<KategoriFolder />} />
+        <Route path="format" element={<Guard superOnly><FormatParser /></Guard>} />
         <Route path="sampah" element={<Sampah />} />
+        <Route path="panduan" element={<Panduan />} />
+        <Route path="pengguna" element={<Guard superOnly><Pengguna /></Guard>} />
         <Route path="pengaturan" element={<Pengaturan />} />
-        <Route path="pengguna" element={<Navigate to="/pengaturan" replace />} />
+        <Route path="pengaturan/:tab" element={<Pengaturan />} />
+        {/* Kompatibilitas tautan lama */}
+        <Route path="format-parser" element={<Navigate to="/format" replace />} />
+        <Route path="dashboard" element={<Navigate to="/beranda" replace />} />
       </Route>
       <Route path="*" element={<Navigate to="/beranda" replace />} />
     </Routes>
