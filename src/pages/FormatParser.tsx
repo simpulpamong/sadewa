@@ -623,9 +623,6 @@ export default function FormatParser() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-slate-800 dark:text-white">Format &amp; Parser Laporan</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Rancang formulir laporan seperti Google Form — tambah kolom, pilih tipe kontrol, atur urutan, lalu susun template pesan WhatsApp otomatis berbasis token <code className="text-xs rounded bg-slate-100 dark:bg-slate-800 px-1">{'{key}'}</code>.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void load(false)} disabled={refreshing}

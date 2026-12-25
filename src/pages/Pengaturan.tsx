@@ -421,7 +421,7 @@ export default function Pengaturan() {
                           </>
                         )}
                         {sysUsage.drive.note && <p className="text-xs text-slate-500">{sysUsage.drive.note}</p>}
-                        {sysUsage.drive.userEmail && <p className="text-xs text-slate-400">Akun Drive: {sysUsage.drive.userEmail}</p>}
+
                       </div>
                     ) : null}
                   </div>
