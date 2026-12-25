@@ -5,6 +5,9 @@ import { useAuth } from '@/context/AuthContext';
 import { useDialog } from '@/components/ui';
 import { Sidebar, getNavItems } from './layout/Sidebar';
 import { Topbar } from './layout/Topbar';
+import { PageSkeleton } from '@/components/PageSkeleton';
+import { CommandPalette, type PaletteCommand } from '@/components/layout/CommandPalette';
+import { useNotifications } from '@/hooks/useNotifications';
 
 function useDark() {
   const [dark, setDark] = useState(
@@ -18,27 +21,49 @@ function useDark() {
 }
 
 export default function Layout() {
-  const { user, logout, isSuper } = useAuth();
+  const { user, token, logout, isSuper } = useAuth();
   const dialog = useDialog();
   const nav = useNavigate();
   const loc = useLocation();
   const [expanded, setExpanded] = useState(true);
   const [mobile, setMobile] = useState(false);
   const { dark, toggle } = useDark();
+  const notifications = useNotifications(token);
 
-  const links = getNavItems(isSuper);
+  useEffect(() => {
+    if (loc.pathname.startsWith('/rekap')) notifications.dismissAll();
+  }, [loc.pathname, notifications.dismissAll]);
+
+  const paletteCommands: PaletteCommand[] = [
+    { to: '/beranda', label: 'Beranda', hint: 'Dashboard statistik & grafik laporan' },
+    { to: '/input', label: 'Buat Laporan', hint: 'Form laporan terstruktur + foto + WA otomatis' },
+    { to: '/rekap', label: 'Rekap Laporan', hint: 'Tabel kolom format, GPS modal, cetak, ekspor' },
+    { to: '/peta', label: 'Peta Laporan', hint: 'Titik GPS laporan di peta Leaflet + detail' },
+    { to: '/pemetaan', label: 'Pemetaan Kerawanan', hint: 'Choropleth skor wilayah + cetak peta HD' },
+    { to: '/kategori', label: 'Kategori & Folder', hint: 'Kelola kategori, subkategori, ikon, Drive' },
+    { to: '/format', label: 'Format & Parser', hint: 'Rancang kolom laporan seperti Google Form', show: isSuper },
+    { to: '/sampah', label: 'Sampah', hint: 'Laporan terhapus — pulihkan atau hapus permanen' },
+    { to: '/panduan', label: 'Panduan Operasional', hint: 'Alur kerja harian, cara pakai semua fitur' },
+    { to: '/pengguna', label: 'Pengguna & Role', hint: 'Kelola akun admin, role, scope kategori', show: isSuper },
+    { to: '/pengaturan', label: 'Pengaturan', hint: 'Profil, kop surat cetak, tentang sistem' },
+  ];
   const path = loc.pathname === '/' ? '/beranda' : loc.pathname;
-  const navHit = links.find((l) => path === l.to || (l.to !== '/beranda' && path.startsWith(l.to + '/')));
-  const extraTitle: Record<string, string> = {
-    '/pemetaan': 'Pemetaan',
+  const titleMap: Record<string, string> = {
+    '/beranda': 'Beranda',
     '/input': 'Buat Laporan',
-    '/rekap/cetak': 'Cetak Rekap',
-    '/rekap/cetak-ba': 'Berita Acara',
+    '/rekap': 'Rekap Laporan',
+    '/peta': 'Peta Laporan',
+    '/pemetaan': 'Pemetaan Kerawanan',
+    '/kategori': 'Kategori & Folder',
+    '/format': 'Format & Parser',
+    '/sampah': 'Sampah',
+    '/panduan': 'Panduan',
+    '/pengguna': 'Pengguna & Role',
+    '/pengaturan': 'Pengaturan',
   };
   const title =
-    navHit?.label ||
-    extraTitle[path] ||
-    extraTitle[Object.keys(extraTitle).find((k) => path.startsWith(k)) || ''] ||
+    titleMap[path] ||
+    (path.startsWith('/rekap/') ? 'Rekap Laporan' : undefined) ||
     'SADEWA Admin';
 
   // Tutup drawer mobile saat pindah halaman
@@ -100,6 +125,8 @@ export default function Layout() {
           mobile ? 'pointer-events-none lg:pointer-events-auto' : '',
         ].join(' ')}
       >
+        <CommandPalette commands={paletteCommands} />
+
         <Topbar
           title={title}
           dark={dark}
@@ -107,17 +134,12 @@ export default function Layout() {
           onOpenMobile={() => setMobile(true)}
           user={user}
           onLogout={doLogout}
+          notifications={notifications}
         />
 
         <main className="app-mobile-main flex-1 min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-4 sm:p-5 lg:p-6">
           <div className="mx-auto max-w-[1600px] w-full min-w-0">
-            <Suspense
-              fallback={
-                <div className="flex items-center justify-center py-24 text-[var(--app-muted-fg)] text-sm">
-                  Memuat…
-                </div>
-              }
-            >
+            <Suspense fallback={<PageSkeleton />}>
               <Outlet />
             </Suspense>
           </div>
