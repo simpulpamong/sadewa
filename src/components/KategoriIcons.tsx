@@ -365,7 +365,29 @@ export const IconBencana: IconComponent = (p) => (
 
 /* ---------- Daftar dan tampilan ---------- */
 
+const IconLinmas: IconComponent = (p) => (
+  <svg viewBox="0 0 96 96" width={p?.size || 96} height={p?.size || 96} role="img" aria-label={p?.label || 'Linmas'} {...p}>
+    <rect width="96" height="96" rx="24" fill="#d1fae5" />
+    <image href="/assets/linmas.webp" x="10" y="10" width="76" height="76" preserveAspectRatio="xMidYMid meet" />
+  </svg>
+);
+const IconDamkarLogo: IconComponent = (p) => (
+  <svg viewBox="0 0 96 96" width={p?.size || 96} height={p?.size || 96} role="img" aria-label={p?.label || 'Damkar'} {...p}>
+    <rect width="96" height="96" rx="24" fill="#fee2e2" />
+    <image href="/assets/damkar.webp" x="10" y="10" width="76" height="76" preserveAspectRatio="xMidYMid meet" />
+  </svg>
+);
+const IconSatpolLogo: IconComponent = (p) => (
+  <svg viewBox="0 0 96 96" width={p?.size || 96} height={p?.size || 96} role="img" aria-label={p?.label || 'Satpol PP'} {...p}>
+    <rect width="96" height="96" rx="24" fill="#dbeafe" />
+    <image href="/assets/satpol.webp" x="10" y="10" width="76" height="76" preserveAspectRatio="xMidYMid meet" />
+  </svg>
+);
+
 export const KATEGORI = [
+  { id: "satpolpp", nama: "Satpol PP (Logo)", Icon: IconSatpolLogo },
+  { id: "damkar-logo", nama: "Damkar (Logo)", Icon: IconDamkarLogo },
+  { id: "linmas", nama: "Linmas (Logo)", Icon: IconLinmas },
   { id: "kendaraan", nama: "Penggunaan Kendaraan", Icon: IconKendaraan },
   { id: "reklame", nama: "Penertiban Reklame", Icon: IconReklame },
   { id: "dbhcht", nama: "DBHCHT Rokok Ilegal", Icon: IconRokok },
@@ -397,6 +419,13 @@ export const KATEGORI = [
 export function getKategoriIcon(id?: string | null): IconComponent | null {
   if (!id) return null;
   return KATEGORI.find((item) => item.id === id)?.Icon || null;
+}
+
+export function suggestKategoriIconId(name?: string | null): string {
+  const n = String(name || '').toLowerCase();
+  if (/(damkar|kebakaran|pemadam|redkar)/.test(n)) return 'damkar-logo';
+  if (/(linmas|perlindungan masyarakat|hansip|trantibum|ketertiban umum masyarakat)/.test(n)) return 'linmas';
+  return 'satpolpp';
 }
 
 const CSS = `

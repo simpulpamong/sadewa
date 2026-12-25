@@ -8,7 +8,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { IconPicker } from '@/components/IconPicker';
-import { getKategoriIcon } from '@/components/KategoriIcons';
+import { getKategoriIcon, suggestKategoriIconId } from '@/components/KategoriIcons';
 import { getCategoryLogoSrc, isDamkarCategory } from '@/lib/categoryLogo';
 import { Modal, Switch, Dropdown, useDialog } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -110,7 +110,9 @@ export default function KategoriFolder() {
     if (!editSub?.name || !editSub?.categoryId) { dialog.toast('Nama & kategori sub wajib diisi.', 'warning'); return; }
     setBusy('sub');
     try {
-      const payload = { ...editSub, image: editSub.image ?? '', order: Number(editSub.order ?? 0) };
+      const catName = cats.find(c => c.id === editSub.categoryId)?.name || '';
+      const suggested = !editSub.image ? suggestKategoriIconId(`${editSub.name} ${catName}`) : (editSub.image || '');
+      const payload = { ...editSub, image: suggested, order: Number(editSub.order ?? 0) };
       const url = editSub.id ? `/api/admin/subcategories/${editSub.id}` : '/api/admin/subcategories';
       await api<any>(url, { method: editSub.id ? 'PUT' : 'POST', headers: authHeaders(token), body: JSON.stringify(payload) });
       setEditSub(null);
