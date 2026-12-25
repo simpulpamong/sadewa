@@ -530,12 +530,15 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       setProgress('Menyimpan laporan…');
       const dynamicValues: Record<string, string> = {};
       for (const field of fields) dynamicValues[field.key] = formatFieldValue(field, fieldValues[field.key]);
+      const locField = fields.find(x => x.type === 'location' || /lokasi|alamat|tempat/i.test(`${x.key} ${x.label}`));
+      const locVal = locField ? String(dynamicValues[locField.key] || '') : '';
+      const manualGpsVal = (() => { const la = parseCoord(coords.lat), lo = parseCoord(coords.lng); return (la!=null&&lo!=null&&Math.abs(la)<=90&&Math.abs(lo)<=180) ? {lat:la,lng:lo} : null; })();
 
       const subRes = await api<any>('/api/admin/sadewa', {
         method: 'POST', headers: authHeaders(token),
         body: JSON.stringify({
           action: 'submitLaporan',
-          data: { laporan: text, kategori, reportId, linkFoto: uploaded, folderUrl: uploaded[0]?.folderUrl || null, draftId: activeDraftId, dynamicValues },
+          data: { laporan: text, kategori, reportId, linkFoto: uploaded, folderUrl: uploaded[0]?.folderUrl || null, draftId: activeDraftId, dynamicValues, alamat: locVal || undefined, lat: manualGpsVal?.lat, lng: manualGpsVal?.lng },
         }),
       });
 

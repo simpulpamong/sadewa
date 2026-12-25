@@ -6,14 +6,38 @@ import type { ParsedReport } from '../whatsapp/parser';
 import { parseIndonesianDate } from '../whatsapp/parser';
 
 export interface DynamicFormatField {
-  key: string; label: string; aliases?: string[]; required?: boolean; type?: 'text'|'time'|'number'|'multiline';
+  key: string; label: string; aliases?: string[]; required?: boolean;
+  type?: 'text'|'time'|'date'|'datetime'|'number'|'multiline'|'location'|'photo'|'file'|'select'|'radio'|'checklist';
+  placeholder?: string; options?: string[]; helper?: string;
 }
 export interface DynamicFormatConfig {
-  template?: string; fields: DynamicFormatField[]; stopLabels?: string[]; version?: number;
+  template?: string; fields: DynamicFormatField[]; stopLabels?: string[];
+  whatsappTemplate?: string; whatsappHeader?: string; whatsappFooter?: string; version?: number;
 }
 
 const MARK_OPEN = '\u0001'; const MARK_CLOSE = '\u0002';
 const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const MONTH_NAMES = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+
+/** Nilai kolom dari form admin: tanggal ISO & jam HH:mm dinormalisasi ke teks laporan. */
+function normalizeClientValue(field: DynamicFormatField | undefined, raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  const type = field?.type;
+  const value = String(raw).trim();
+  if (!value) return '';
+  if (type === 'date' || /tanggal|tgl|date/i.test(String(field?.key || ''))) {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (iso) {
+      const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+      return `${DAY_NAMES[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+    }
+  }
+  if (type === 'time' || /jam|waktu|time|pukul/i.test(String(field?.key || ''))) {
+    const m = /^(\d{1,2})[:.](\d{2})$/.exec(value);
+    if (m) return `${String(Number(m[1])).padStart(2, '0')}.${m[2]} WIB`;
+  }
+  return value;
+}
 
 function normalizeRaw(text: string): string {
   return String(text || '')
@@ -408,7 +432,7 @@ export function extractFieldsFromTemplate(template: string): DynamicFormatField[
  * Parse report text using a dynamic format config. Returns canonical ParsedReport-compatible
  * shape (for sheet row mapping) plus raw dynamic values.
  */
-export function parseDynamic(rawText: string, format: DynamicFormatConfig): DynamicParseResult {
+export function parseDynamic(rawText: string, format: DynamicFormatConfig, clientValues?: Record<string, unknown>): DynamicParseResult {
   let fields = Array.isArray(format?.fields) ? format.fields.filter(f => f && f.key && f.label) : [];
   let derived: DynamicFormatField[] | undefined;
   if (!fields.length && format?.template) {
@@ -420,8 +444,19 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig): Dyna
   const plain = cleanDynamicText(rawText);
 
   const values: Record<string,string> = {};
+  // Nilai terstruktur dari form admin menang atas hasil parsing teks (sumber kebenaran kolom).
+  if (clientValues && typeof clientValues === 'object') {
+    const byKey = new Map(fields.map(f => [f.key, f]));
+    for (const [rawKey, rawValue] of Object.entries(clientValues)) {
+      const normalizedKey = String(rawKey || '').toLowerCase();
+      if (!normalizedKey) continue;
+      const field = byKey.get(normalizedKey);
+      const normalized = normalizeClientValue(field, rawValue);
+      if (normalized) values[field ? field.key : normalizedKey] = normalized;
+    }
+  }
   for (const f of fields) {
-    const raw = sec[f.key] ?? '';
+    const raw = sec[f.key] ?? values[f.key] ?? '';
     if (f.type === 'multiline') {
       const ls = linesOf(String(raw), true);
       values[f.key] = ls.length ? ls.join('\n') : '';
@@ -499,9 +534,12 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig): Dyna
   }
 
   // GPS / coordinates
-  const lokasiVal = gb(['lokasi','alamat','location','lokasi_kejadian','tempat'], [k=>/^(lokasi|alamat|tempat)/i.test(k) && !/tiba/i.test(k)]);
+  const lokasiFieldByType = fields.find(f => f.type === 'location');
+  const lokasiVal = gb(['lokasi','alamat','location','lokasi_kejadian','tempat'], [k=>/^(lokasi|alamat|tempat)/i.test(k) && !/tiba/i.test(k)])
+    || (lokasiFieldByType ? String(sec[lokasiFieldByType.key] ?? values[lokasiFieldByType.key] ?? '') : '');
   const gpsRaw = g(['gps','koordinat','latlng','koordinat_gps','titik_koordinat'], [k=>/gps|koordinat|latlng/i.test(k)]) || lokasiVal.match(/GPS\s*[:：]?\s*([^\n]+)/i)?.[1] || plain.match(/\bGPS\s*[:：]?\s*([^\n]+)/i)?.[1] || '';
   let gps = parseGps(gpsRaw);
+  if (!gps.latitude && lokasiFieldByType) gps = parseGps(String(sec[lokasiFieldByType.key] ?? values[lokasiFieldByType.key] ?? ''));
   if (!gps.latitude) { const lat = g(['latitude','lat'], [k=>/^lat(itude)?$/i.test(k)]); const lng = g(['longitude','lng','long'], [k=>/^(lon|lng|longitude|bujur)/i.test(k)]); if (lat && lng) gps = parseGps(`${lat}, ${lng}`); }
   if (!gps.latitude) { const gmap = g(['google_maps','googleMaps','maps','link_maps'], [k=>/google.?maps|link.?maps/i.test(k)]); const gm = /[?@](-?\d+\.\d+),(-?\d+\.\d+)/.exec(gmap); if (gm) gps = { latitude: gm[1], longitude: gm[2] }; }
   if (!gps.latitude) gps = parseGps(lokasiVal || plain);

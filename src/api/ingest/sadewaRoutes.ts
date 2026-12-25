@@ -214,8 +214,11 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   if (!dynamicValues) dynamicValues = (parsed as any)?.dynamic && typeof (parsed as any).dynamic === 'object' ? (parsed as any).dynamic : undefined;
 
   const photoWithGps = links.find((p) => p.meta?.hasGps && Number.isFinite(p.meta?.lat) && Number.isFinite(p.meta?.lng));
-  const lat = photoWithGps?.meta?.lat ?? (Number.isFinite(Number(parsed.latitude)) ? Number(parsed.latitude) : null);
-  const lng = photoWithGps?.meta?.lng ?? (Number.isFinite(Number(parsed.longitude)) ? Number(parsed.longitude) : null);
+  const bodyLat = Number((body.data as any)?.lat);
+  const bodyLng = Number((body.data as any)?.lng);
+  const bodyGps = (Number.isFinite(bodyLat) && Number.isFinite(bodyLng) && Math.abs(bodyLat) <= 90 && Math.abs(bodyLng) <= 180) ? { lat: bodyLat, lng: bodyLng } : null;
+  const lat = photoWithGps?.meta?.lat ?? (Number.isFinite(Number(parsed.latitude)) ? Number(parsed.latitude) : null) ?? bodyGps?.lat ?? null;
+  const lng = photoWithGps?.meta?.lng ?? (Number.isFinite(Number(parsed.longitude)) ? Number(parsed.longitude) : null) ?? bodyGps?.lng ?? null;
   const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
   const alamatFoto = (photoWithGps?.meta as any)?.address
     || (links.find((p) => (p.meta as any)?.address)?.meta as any)?.address
