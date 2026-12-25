@@ -251,25 +251,18 @@ export default function PetaLaporan() {
       <div id={wrapId} className={cn('relative flex-1 min-h-[320px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm dark:border-slate-800 dark:bg-slate-900', isFs ? 'h-screen min-h-screen' : '')}>
         <div id={divId} className="absolute inset-0" />
         {!ready ? <div className="absolute inset-0 grid place-items-center text-sm text-slate-500">Memuat peta…</div> : null}
-        <div className="pointer-events-none absolute left-1/2 top-[10px] z-[800] -translate-x-1/2">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-3 py-1.5 shadow-md backdrop-blur-sm dark:border-slate-700/70 dark:bg-slate-800/90">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Titik Aktif: {items.length}</span>
-            <span className="hidden text-[10px] text-slate-500 sm:inline">· filter kategori/subkategori &amp; tanggal</span>
-          </div>
-        </div>
 
         {/* Kontrol peta (rapi, vertikal) */}
-        <div className="absolute left-[10px] top-[10px] z-[800] flex flex-col gap-1.5">
-          <MapBtn title="Perbesar" onClick={() => mapRef.current?.zoomIn()}><Plus className="h-4 w-4" /></MapBtn>
-          <MapBtn title="Perkecil" onClick={() => mapRef.current?.zoomOut()}><Minus className="h-4 w-4" /></MapBtn>
-          <MapBtn title="Lokasi saya" onClick={locate} className="text-blue-600 dark:text-blue-400"><Navigation className="h-4 w-4" /></MapBtn>
-          <MapBtn title="Reset ke Ponorogo" onClick={() => mapRef.current?.setView(CENTER, ZOOM)} className="text-amber-500"><Crosshair className="h-4 w-4" /></MapBtn>
+        <div className="absolute left-[10px] top-[10px] z-[800] flex flex-col gap-1">
+          <MapBtn title="Perbesar" onClick={() => mapRef.current?.zoomIn()}><Plus className="h-3.5 w-3.5" /></MapBtn>
+          <MapBtn title="Perkecil" onClick={() => mapRef.current?.zoomOut()}><Minus className="h-3.5 w-3.5" /></MapBtn>
+          <MapBtn title="Lokasi saya" onClick={locate} className="text-blue-600 dark:text-blue-400"><Navigation className="h-3.5 w-3.5" /></MapBtn>
+          <MapBtn title="Reset ke Ponorogo" onClick={() => mapRef.current?.setView(CENTER, ZOOM)} className="text-amber-500"><Crosshair className="h-3.5 w-3.5" /></MapBtn>
         </div>
 
-        <div className="absolute right-[10px] top-[10px] z-[800] flex items-center gap-1.5">
+        <div className="absolute right-[10px] top-[10px] z-[800] flex items-center gap-1">
           <div className="relative">
-            <MapBtn title="Layer peta" active={layerOpen} onClick={() => { setLayerOpen((v) => !v); }}><Layers className="h-4 w-4" /></MapBtn>
+            <MapBtn title="Layer peta" active={layerOpen} onClick={() => { setLayerOpen((v) => !v); }}><Layers className="h-3.5 w-3.5" /></MapBtn>
             {layerOpen ? (
               <div className="absolute right-0 top-[38px] min-w-[160px] rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800">
                 <p className="px-3 pb-1 pt-1.5 text-[9px] font-extrabold uppercase tracking-widest text-slate-400">Gambar Peta / Basemap</p>
@@ -281,7 +274,7 @@ export default function PetaLaporan() {
               </div>
             ) : null}
           </div>
-          <MapBtn title={isFs ? 'Keluar fullscreen' : 'Fullscreen'} onClick={toggleFs}>{isFs ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</MapBtn>
+          <MapBtn title={isFs ? 'Keluar fullscreen' : 'Fullscreen'} onClick={toggleFs}>{isFs ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}</MapBtn>
         </div>
 
         <div className="absolute bottom-[14px] left-[10px] z-[800] flex flex-col items-start gap-1.5">
@@ -302,7 +295,7 @@ export default function PetaLaporan() {
               )) : null}
             </div>
           ) : null}
-          <button type="button" onClick={() => setLegendOpen((v) => !v)} className={cn('flex h-[30px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold shadow-md backdrop-blur-sm', legendOpen ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 bg-white/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200')}><Info className="h-3.5 w-3.5" />Legenda</button>
+          <button type="button" onClick={() => setLegendOpen((v) => !v)} className={cn('flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold shadow-md backdrop-blur-sm', legendOpen ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 bg-white/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200')}><Info className="h-3 w-3" />Legenda</button>
         </div>
       </div>
 
@@ -415,7 +408,7 @@ function InfoRow({ icon: Icon, label, value, mono }: { icon: any; label: string;
 
 function MapBtn({ children, onClick, title, active, className }: { children: React.ReactNode; onClick: () => void; title?: string; active?: boolean; className?: string }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={cn('grid h-9 w-9 place-items-center rounded-lg border shadow-md backdrop-blur-sm transition-all', active ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 bg-white/95 text-slate-700 hover:border-blue-400 hover:bg-blue-600 hover:text-white dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-200', className)}>
+    <button type="button" title={title} onClick={onClick} className={cn('grid h-8 w-8 place-items-center rounded-lg border shadow-sm backdrop-blur-sm transition-all', active ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 bg-white/95 text-slate-700 hover:border-blue-400 hover:bg-blue-600 hover:text-white dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-200', className)}>
       {children}
     </button>
   );
