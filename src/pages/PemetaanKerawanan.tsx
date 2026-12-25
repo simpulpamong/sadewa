@@ -50,6 +50,99 @@ function normName(v: string) {
   return String(v || '').replace(/\s+/g, ' ').trim();
 }
 
+type RegionFeature = { name: string; districtName?: string; polygons: number[][][][] }; // MultiPolygon coords
+
+function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
+  // ray casting
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    const intersect = ((yi > lat) !== (yj > lat)) && (lng < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+function pointInPolygonCoords(lng: number, lat: number, poly: number[][][]): boolean {
+  if (!poly.length) return false;
+  if (!pointInRing(lng, lat, poly[0])) return false; // outside outer ring
+  for (let i = 1; i < poly.length; i++) {
+    if (pointInRing(lng, lat, poly[i])) return false; // in hole
+  }
+  return true;
+}
+function pointInFeature(lng: number, lat: number, f: RegionFeature): boolean {
+  for (const poly of f.polygons) {
+    if (pointInPolygonCoords(lng, lat, poly)) return true;
+  }
+  return false;
+}
+function toRegionFeatures(geo: any): RegionFeature[] {
+  const feats = Array.isArray(geo?.features) ? geo.features : [];
+  return feats.map((f: any) => {
+    const g = f?.geometry;
+    const props = f?.properties || {};
+    let polygons: number[][][][] = [];
+    if (g?.type === 'Polygon') polygons = [g.coordinates || []];
+    else if (g?.type === 'MultiPolygon') polygons = g.coordinates || [];
+    return {
+      name: String(props.name || props.NAMOBJ || props.WADMKC || props.WADMKD || '').trim(),
+      districtName: String(props.districtName || props.WADMKC || '').trim() || undefined,
+      polygons,
+    } as RegionFeature;
+  }).filter((f: RegionFeature) => f.name && f.polygons.length);
+}
+
+function useRegionGeo() {
+  const [kecamatan, setKecamatan] = useState<RegionFeature[]>([]);
+  const [kelurahan, setKelurahan] = useState<RegionFeature[]>([]);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [kecRes, kelRes] = await Promise.all([
+          fetch('/data/regions-kecamatan-full.geojson').then(r => r.ok ? r.json() : null).catch(() => null),
+          fetch('/data/regions-kelurahan-full.geojson').then(r => r.ok ? r.json() : null).catch(() => null),
+        ]);
+        if (!alive) return;
+        if (kecRes) setKecamatan(toRegionFeatures(kecRes));
+        if (kelRes) setKelurahan(toRegionFeatures(kelRes));
+      } catch { /* ignore */ }
+    })();
+    return () => { alive = false; };
+  }, []);
+  return { kecamatan, kelurahan };
+}
+
+function resolveWilayah(it: any, kecFeatures: RegionFeature[], kelFeatures: RegionFeature[]) {
+  const lat = Number(it?.lat ?? it?.latitude);
+  const lng = Number(it?.lng ?? it?.longitude);
+  let kecamatan = '';
+  let desa = '';
+
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    // Prefer kelurahan match because it gives both desa and kecamatan (districtName)
+    const kel = kelFeatures.find(f => pointInFeature(lng, lat, f));
+    if (kel) {
+      desa = kel.name;
+      kecamatan = kel.districtName || '';
+    }
+    if (!kecamatan) {
+      const kec = kecFeatures.find(f => pointInFeature(lng, lat, f));
+      if (kec) kecamatan = kec.name;
+    }
+  }
+
+  // fallback to explicit fields if coords didn't resolve
+  if (!kecamatan) kecamatan = normName(pickField(it, [/^kecamatan$/, /^kec$/, /kecamatan/i]));
+  if (!desa) desa = normName(pickField(it, [/^desa$/, /^kelurahan$/, /^kel$/, /^desa_kelurahan$/, /desa|kelurahan/i]));
+
+  return {
+    kecamatan: kecamatan || 'Tidak diketahui',
+    desa: desa || '—',
+  };
+}
+
 function useRekapItems(token: string | null) {
   const [items, setItems] = useState<RekapItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -71,22 +164,20 @@ function useRekapItems(token: string | null) {
   return { items, loading, err, refresh };
 }
 
-function WilayahRecap({ items }: { items: RekapItem[] }) {
+function WilayahRecap({ items, kecFeatures, kelFeatures }: { items: RekapItem[]; kecFeatures: RegionFeature[]; kelFeatures: RegionFeature[] }) {
   const rows = useMemo(() => {
     const map = new Map<string, { kecamatan: string; desa: string; total: number }>();
     for (const it of items) {
-      const kecamatan = normName(pickField(it, [/^kecamatan$/, /^kec$/, /kecamatan/i])) || 'Tidak diketahui';
-      const desa = normName(pickField(it, [/^desa$/, /^kelurahan$/, /^kel$/, /^desa_kelurahan$/, /desa|kelurahan/i])) || '—';
+      const wilayah = resolveWilayah(it, kecFeatures, kelFeatures);
+      const kecamatan = wilayah.kecamatan || 'Tidak diketahui';
+      const desa = wilayah.desa || '—';
       const key = `${kecamatan.toLowerCase()}||${desa.toLowerCase()}`;
       const cur = map.get(key) || { kecamatan, desa, total: 0 };
       cur.total += 1;
-      // keep nicer casing
-      if (cur.kecamatan === 'Tidak diketahui' && kecamatan !== 'Tidak diketahui') cur.kecamatan = kecamatan;
-      if (cur.desa === '—' && desa !== '—') cur.desa = desa;
       map.set(key, cur);
     }
     return Array.from(map.values()).sort((a, b) => b.total - a.total || a.kecamatan.localeCompare(b.kecamatan) || a.desa.localeCompare(b.desa));
-  }, [items]);
+  }, [items, kecFeatures, kelFeatures]);
 
   const kecRows = useMemo(() => {
     const map = new Map<string, { kecamatan: string; total: number }>();
@@ -192,6 +283,7 @@ function PemetaanContent() {
   }, [token]);
 
   const { items, loading, err, refresh } = useRekapItems(token);
+  const { kecamatan: kecFeatures, kelurahan: kelFeatures } = useRegionGeo();
   const userScopes: string[] = (user?.categoryScopes || []);
 
   const filtered = useMemo(() =>
@@ -210,12 +302,6 @@ function PemetaanContent() {
 
   return (
     <div className="space-y-4">
-      <div className="min-w-0">
-        <h2 className="text-lg font-bold text-slate-800 dark:text-white">Pemetaan Wilayah</h2>
-        <p className="mt-0.5 text-sm text-slate-500">
-          Rekap jumlah laporan per kecamatan/desa berdasarkan data laporan SADEWA. Peta menampilkan wilayah (tanpa titik laporan).
-        </p>
-      </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
         <div className="flex w-full items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-slate-800">
@@ -262,7 +348,7 @@ function PemetaanContent() {
         </div>
       </div>
 
-      <WilayahRecap items={filtered} />
+      <WilayahRecap items={filtered} kecFeatures={kecFeatures} kelFeatures={kelFeatures} />
 
       <Suspense fallback={<div className="flex h-[72vh] min-h-[440px] items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">Memuat peta wilayah…</div>}>
         <PemetaanDashboard reportPoints={[]} loading={false} />
