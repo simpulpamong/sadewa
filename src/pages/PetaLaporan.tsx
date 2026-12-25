@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MapPinned, Layers, Maximize2, Minimize2, Navigation, Crosshair, Plus, Minus,
-  ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Compass, Info, RefreshCw, Filter,
-  ExternalLink, FolderOpen, Camera, Calendar, User, MapPin as Pin, Route,
+  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Camera, Calendar, User, MapPin as Pin, Route, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { cn } from '@/lib/cn';
-import { DateRangePicker, Modal, Dropdown } from '@/components/ui';
+import { DateRangePicker, Modal, Dropdown, ImageLightbox, type LightboxImage } from '@/components/ui';
 import type { ReportCategory, ReportSubcategory } from '@/types';
 
 declare const window: any;
@@ -67,12 +66,12 @@ export default function PetaLaporan() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [selected, setSelected] = useState<Point | null>(null);
+  const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
   const mapRef = useRef<any>(null);
   const baseRef = useRef<any>(null);
   const layerRef = useRef<any>(null);
   const [ready, setReady] = useState(false);
   const [base, setBase] = useState('osm');
-  const [navOpen, setNavOpen] = useState(false);
   const [layerOpen, setLayerOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [isFs, setIsFs] = useState(false);
@@ -85,7 +84,7 @@ export default function PetaLaporan() {
         const r = await api<{ success: true; categories: ReportCategory[]; subcategories: ReportSubcategory[] }>('/api/admin/categories', { headers: authHeaders(token) });
         setCats(r.categories || []);
         setSubs(r.subcategories || []);
-      } catch { /* header akan menampilkan status kosong */ }
+      } catch { /* ignore */ }
     })();
   }, [token]);
 
@@ -203,12 +202,23 @@ export default function PetaLaporan() {
     map.once('locationfound', (e: any) => { L.circleMarker(e.latlng, { radius: 7, color: '#2563eb', fillColor: '#3b82f6', fillOpacity: .9, weight: 2 }).addTo(map); });
   };
 
+  const openPhotos = (p: Point, startIndex = 0) => {
+    const imgs: LightboxImage[] = (Array.isArray(p.photos) ? p.photos : []).map((ph: any) => ({
+      src: ph.fileId ? `https://drive.google.com/thumbnail?id=${ph.fileId}&sz=w1600` : (ph.link || ''),
+      name: ph.namaFile,
+      fileId: ph.fileId,
+      link: ph.link || '',
+    })).filter((x: LightboxImage) => x.src || x.fileId || x.link);
+    if (imgs.length) setLb({ open: true, images: imgs, index: Math.min(Math.max(0, startIndex), imgs.length - 1) });
+    else if (p.folderDrive) window.open(p.folderDrive, '_blank', 'noopener,noreferrer');
+  };
+
   const legendSubs = (catId ? subs.filter((s) => s.categoryId === catId) : subs).slice(0, 12);
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3 h-[calc(100dvh-148px)] min-h-[520px]">
       {/* Filter */}
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-[#0F172A] shrink-0">
         <Filter className="mb-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
         <div className="block w-full sm:w-auto">
           <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Kategori</span>
@@ -234,11 +244,11 @@ export default function PetaLaporan() {
         </div>
       </div>
 
-      {!isSuper ? <p className="text-xs text-amber-500">Scope: {(user?.categoryScopes || []).map((id) => cats.find((c) => c.id === id)?.name || id).join(', ') || '-'}</p> : null}
-      {err ? <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400">{err}</div> : null}
+      {!isSuper ? <p className="text-xs text-amber-500 shrink-0">Scope: {(user?.categoryScopes || []).map((id) => cats.find((c) => c.id === id)?.name || id).join(', ') || '-'}</p> : null}
+      {err ? <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400 shrink-0">{err}</div> : null}
 
       {/* Peta */}
-      <div id={wrapId} className={cn('relative h-[72vh] min-h-[440px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm dark:border-slate-800 dark:bg-slate-900', isFs ? 'h-screen' : '')}>
+      <div id={wrapId} className={cn('relative flex-1 min-h-[320px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm dark:border-slate-800 dark:bg-slate-900', isFs ? 'h-screen min-h-screen' : '')}>
         <div id={divId} className="absolute inset-0" />
         {!ready ? <div className="absolute inset-0 grid place-items-center text-sm text-slate-500">Memuat peta…</div> : null}
         <div className="pointer-events-none absolute left-1/2 top-[10px] z-[800] -translate-x-1/2">
@@ -249,27 +259,19 @@ export default function PetaLaporan() {
           </div>
         </div>
 
-        <div className="absolute left-[10px] top-[10px] z-[800] flex flex-col gap-[3px]">
-          <MapBtn title="Navigasi" active={navOpen} onClick={() => { setNavOpen((v) => !v); setLayerOpen(false); }}><Compass className="h-4 w-4" /></MapBtn>
-          <div className={cn('flex flex-col items-center gap-[3px] overflow-hidden transition-all', navOpen ? 'max-h-[260px] opacity-100' : 'pointer-events-none max-h-0 opacity-0')}>
-            <MapBtn title="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus className="h-3.5 w-3.5" /></MapBtn>
-            <MapBtn title="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus className="h-3.5 w-3.5" /></MapBtn>
-            <MapBtn title="Atas" onClick={() => mapRef.current?.panBy([0, -80])}><ChevronUp className="h-3.5 w-3.5" /></MapBtn>
-            <div className="flex gap-[3px]">
-              <MapBtn title="Kiri" onClick={() => mapRef.current?.panBy([-80, 0])}><ChevronLeft className="h-3.5 w-3.5" /></MapBtn>
-              <MapBtn title="Kanan" onClick={() => mapRef.current?.panBy([80, 0])}><ChevronRight className="h-3.5 w-3.5" /></MapBtn>
-            </div>
-            <MapBtn title="Bawah" onClick={() => mapRef.current?.panBy([0, 80])}><ChevronDown className="h-3.5 w-3.5" /></MapBtn>
-            <MapBtn title="Lokasi saya" onClick={locate} className="text-blue-600"><Navigation className="h-3.5 w-3.5" /></MapBtn>
-            <MapBtn title="Reset Ponorogo" onClick={() => mapRef.current?.setView(CENTER, ZOOM)} className="text-amber-500"><Crosshair className="h-3.5 w-3.5" /></MapBtn>
-          </div>
+        {/* Kontrol peta (rapi, vertikal) */}
+        <div className="absolute left-[10px] top-[10px] z-[800] flex flex-col gap-1.5">
+          <MapBtn title="Perbesar" onClick={() => mapRef.current?.zoomIn()}><Plus className="h-4 w-4" /></MapBtn>
+          <MapBtn title="Perkecil" onClick={() => mapRef.current?.zoomOut()}><Minus className="h-4 w-4" /></MapBtn>
+          <MapBtn title="Lokasi saya" onClick={locate} className="text-blue-600 dark:text-blue-400"><Navigation className="h-4 w-4" /></MapBtn>
+          <MapBtn title="Reset ke Ponorogo" onClick={() => mapRef.current?.setView(CENTER, ZOOM)} className="text-amber-500"><Crosshair className="h-4 w-4" /></MapBtn>
         </div>
 
-        <div className="absolute right-[10px] top-[10px] z-[800] flex items-center gap-[6px]">
+        <div className="absolute right-[10px] top-[10px] z-[800] flex items-center gap-1.5">
           <div className="relative">
-            <MapBtn title="Layer peta" active={layerOpen} onClick={() => { setLayerOpen((v) => !v); setNavOpen(false); }}><Layers className="h-4 w-4" /></MapBtn>
+            <MapBtn title="Layer peta" active={layerOpen} onClick={() => { setLayerOpen((v) => !v); }}><Layers className="h-4 w-4" /></MapBtn>
             {layerOpen ? (
-              <div className="absolute right-0 top-[36px] min-w-[150px] rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+              <div className="absolute right-0 top-[38px] min-w-[160px] rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800">
                 <p className="px-3 pb-1 pt-1.5 text-[9px] font-extrabold uppercase tracking-widest text-slate-400">Gambar Peta / Basemap</p>
                 {Object.entries(TILES).map(([id, t]) => (
                   <button key={id} type="button" onClick={() => setBasemap(id)} className={cn('flex w-full items-center gap-2 px-3 py-2 text-left text-[.72rem] font-semibold hover:bg-slate-50 dark:hover:bg-slate-700', base === id ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200')}>
@@ -282,9 +284,9 @@ export default function PetaLaporan() {
           <MapBtn title={isFs ? 'Keluar fullscreen' : 'Fullscreen'} onClick={toggleFs}>{isFs ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</MapBtn>
         </div>
 
-        <div className="absolute bottom-[14px] left-[10px] z-[800] flex flex-col items-start gap-[6px]">
+        <div className="absolute bottom-[14px] left-[10px] z-[800] flex flex-col items-start gap-1.5">
           {legendOpen ? (
-            <div className="max-h-[220px] min-w-[160px] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm custom-scrollbar dark:border-slate-700 dark:bg-slate-800/95">
+            <div className="max-h-[220px] min-w-[170px] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm custom-scrollbar dark:border-slate-700 dark:bg-slate-800/95">
               <p className="mb-1.5 text-[9px] font-extrabold uppercase tracking-widest text-slate-400">Legenda Subkategori</p>
               {legendSubs.map((s: any, i: number) => (
                 <div key={s.id} className="flex items-center gap-2 py-0.5">
@@ -308,49 +310,104 @@ export default function PetaLaporan() {
       <Modal
         open={!!selected}
         onClose={() => setSelected(null)}
-        title={selected?.reportId ? `Detail Titik — ${selected.reportId}` : 'Detail Titik Laporan'}
+        title={selected?.reportId ? `Detail Laporan — ${selected.reportId}` : 'Detail Titik Laporan'}
         icon={<MapPinned className="h-4 w-4 text-blue-400" />}
-        size="lg"
-        footer={selected ? (<>
-          <a href={selected.googleMaps || `https://www.google.com/maps?q=${selected.lat},${selected.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"><ExternalLink className="h-4 w-4" />Buka di Google Maps</a>
-          <a href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><Route className="h-4 w-4" />Rute</a>
-          {selected.folderDrive ? <a href={selected.folderDrive} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><FolderOpen className="h-4 w-4" />Folder Drive</a> : null}
-        </>) : undefined}
+        size="md"
+        footer={selected ? (
+          <div className="flex flex-wrap gap-2">
+            <a href={selected.googleMaps || `https://www.google.com/maps?q=${selected.lat},${selected.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"><ExternalLink className="h-3.5 w-3.5" />Google Maps</a>
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><Route className="h-3.5 w-3.5" />Rute</a>
+            {selected.folderDrive ? <a href={selected.folderDrive} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"><FolderOpen className="h-3.5 w-3.5" />Drive</a> : null}
+          </div>
+        ) : undefined}
       >
         {selected ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/60 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 dark:border-blue-900/40 dark:bg-blue-500/10 dark:text-blue-300">{selected.categoryName || selected.categoryId || '-'} · {selected.subcategoryName || selected.subcategoryId || '-'}</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/60 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-500/10 dark:text-emerald-300"><Pin className="h-3 w-3" />Koordinat EXIF/GPS</span>
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full border border-blue-200/60 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:border-blue-900/40 dark:bg-blue-500/10 dark:text-blue-300">{selected.categoryName || selected.categoryId || '-'} · {selected.subcategoryName || selected.subcategoryId || '-'}</span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/60 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-500/10 dark:text-emerald-300"><Pin className="h-3 w-3" />GPS</span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+
+            <div className="grid gap-2 sm:grid-cols-2">
               <InfoRow icon={Pin} label="Lokasi" value={selected.lokasi} />
-              <InfoRow icon={Calendar} label="Tanggal / Waktu Laporan" value={selected.tanggal || selected.waktuSubmit} />
+              <InfoRow icon={Calendar} label="Tanggal / Waktu" value={selected.tanggal || selected.waktuSubmit} />
               <InfoRow icon={User} label="Pelapor / Petugas" value={selected.pelapor} />
-              <InfoRow icon={Camera} label="Dokumentasi" value={`${selected.jumlahFoto ?? '-'} foto${selected.waktuFoto ? ` · waktu foto: ${selected.waktuFoto}` : ''}`} />
               <InfoRow icon={Navigation} label="Koordinat" value={`${selected.lat.toFixed(6)}, ${selected.lng.toFixed(6)}`} mono />
-              <InfoRow icon={MapPinned} label="Sumber Peta" value="GPS kamera (EXIF) / koordinat laporan — terintegrasi SADEWA" />
             </div>
+
             {selected.alamatFoto ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-800 dark:bg-slate-900/40">
-                <span className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Alamat (resolusi foto)</span>
-                <span className="text-slate-700 dark:text-slate-200">{selected.alamatFoto}</span>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Alamat (resolusi foto)</span>
+                <span className="text-slate-700 dark:text-slate-200 break-words">{selected.alamatFoto}</span>
               </div>
             ) : null}
+
+            {/* Foto */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Foto ({Number(selected.jumlahFoto ?? (selected.photos?.length || 0))})</span>
+                {selected.waktuFoto ? <span className="text-[10px] text-slate-400">Waktu foto: {selected.waktuFoto}</span> : null}
+              </div>
+              {Array.isArray(selected.photos) && selected.photos.length > 0 ? (
+                <div className="grid grid-cols-3 gap-2">
+                  {selected.photos.slice(0, 6).map((ph: any, i: number) => {
+                    const thumb = ph.fileId ? `https://drive.google.com/thumbnail?id=${ph.fileId}&sz=w400` : (ph.link || '');
+                    return (
+                      <button key={ph.fileId || ph.link || i} type="button" onClick={() => openPhotos(selected, i)}
+                        className="group relative aspect-square overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                        {thumb ? (
+                          <img src={thumb} alt={ph.namaFile || `Foto ${i + 1}`} className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" loading="lazy"
+                            onError={(e) => {
+                              const img = e.currentTarget as HTMLImageElement;
+                              const step = Number(img.dataset.fallback || '0');
+                              const cands = ph.fileId ? [
+                                `https://drive.google.com/thumbnail?id=${ph.fileId}&sz=w400`,
+                                `https://lh3.googleusercontent.com/d/${ph.fileId}=w400`,
+                                ph.link || '',
+                              ].filter(Boolean) : [ph.link || ''].filter(Boolean);
+                              const next = cands[step + 1];
+                              if (next) { img.dataset.fallback = String(step + 1); img.src = next; }
+                              else { img.style.display = 'none'; (img.nextElementSibling as HTMLElement | null)?.classList.remove('hidden'); }
+                            }} />
+                        ) : null}
+                        <div className={thumb ? 'hidden absolute inset-0 grid place-items-center text-[10px] text-slate-400 p-2 text-center' : 'absolute inset-0 grid place-items-center text-[10px] text-slate-400 p-2 text-center'}>
+                          <span>Preview tidak tersedia</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 px-3 py-4 text-center text-xs text-slate-400">
+                  Tidak ada foto terlampir. {selected.folderDrive ? <button type="button" onClick={() => window.open(selected.folderDrive!, '_blank', 'noopener,noreferrer')} className="text-blue-500 font-semibold hover:underline">Buka Drive</button> : null}
+                </div>
+              )}
+              {Array.isArray(selected.photos) && selected.photos.length > 6 ? (
+                <button type="button" onClick={() => openPhotos(selected, 0)} className="mt-2 text-[11px] font-semibold text-blue-600 hover:underline">Lihat semua foto ({selected.photos.length})</button>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </Modal>
+
+      <ImageLightbox
+        open={lb.open}
+        images={lb.images}
+        index={lb.index}
+        onClose={() => setLb(s => ({ ...s, open: false }))}
+        onIndex={(i) => setLb(s => ({ ...s, index: i }))}
+      />
     </div>
   );
 }
 
 function InfoRow({ icon: Icon, label, value, mono }: { icon: any; label: string; value?: string | null; mono?: boolean }) {
   return (
-    <div className="flex min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/20">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800"><Icon className="h-4 w-4" /></span>
+    <div className="flex min-w-0 gap-2.5 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900/20">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800"><Icon className="h-3.5 w-3.5" /></span>
       <div className="min-w-0">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
-        <div className={cn('mt-0.5 break-words text-sm font-semibold text-slate-800 dark:text-slate-100', mono && 'font-mono text-[12px]')}>{value && String(value).trim() ? value : '-'}</div>
+        <div className={cn('mt-0.5 break-words text-[13px] font-semibold text-slate-800 dark:text-slate-100', mono && 'font-mono text-[11px]')}>{value && String(value).trim() ? value : '-'}</div>
       </div>
     </div>
   );
@@ -358,7 +415,7 @@ function InfoRow({ icon: Icon, label, value, mono }: { icon: any; label: string;
 
 function MapBtn({ children, onClick, title, active, className }: { children: React.ReactNode; onClick: () => void; title?: string; active?: boolean; className?: string }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={cn('flex h-[30px] w-[30px] items-center justify-center rounded-md border shadow-md backdrop-blur-sm transition-all', active ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 bg-white/90 text-slate-700 hover:border-blue-400 hover:bg-blue-600 hover:text-white dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200', className)}>
+    <button type="button" title={title} onClick={onClick} className={cn('grid h-9 w-9 place-items-center rounded-lg border shadow-md backdrop-blur-sm transition-all', active ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-200 bg-white/95 text-slate-700 hover:border-blue-400 hover:bg-blue-600 hover:text-white dark:border-slate-700 dark:bg-slate-800/95 dark:text-slate-200', className)}>
       {children}
     </button>
   );
