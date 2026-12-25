@@ -150,7 +150,7 @@ export default function KategoriFolder() {
     const children = subs.filter(s => s.categoryId === cat.id);
     const totalFields = children.reduce((n, s) => n + (s.format?.fields?.length || 0), 0);
     const hasFormat = children.some(s => s.format?.fields?.length);
-    const hasWa = children.some(s => (s.format as any)?.whatsappTemplate);
+    const hasWa = children.some(s => (s.format as any)?.whatsappTemplate || (s.format as any)?.template);
     return {
       cat,
       count: children.length,
@@ -164,7 +164,7 @@ export default function KategoriFolder() {
   }), [cats, subs]);
 
   const totalFieldsAll = useMemo(() => subs.reduce((n, s) => n + (s.format?.fields?.length || 0), 0), [subs]);
-  const totalWa = useMemo(() => subs.filter(s => (s.format as any)?.whatsappTemplate).length, [subs]);
+  const totalWa = useMemo(() => subs.filter(s => (s.format as any)?.whatsappTemplate || (s.format as any)?.template).length, [subs]);
 
   const visibleCats = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -404,7 +404,7 @@ export default function KategoriFolder() {
                     {children.map(sub => {
                       const Icon = getKategoriIcon(sub.image);
                       const fieldCount = sub.format?.fields?.length || 0;
-                      const hasWaTemplate = !!(sub.format as any)?.whatsappTemplate;
+                      const hasWaTemplate = !!((sub.format as any)?.whatsappTemplate || (sub.format as any)?.template);
                       return (
                         <div key={sub.id} className="flex items-center gap-3 px-6 py-3 transition hover:bg-slate-50/60 dark:hover:bg-slate-800/20 sm:px-12 group">
                           <span title={Icon ? `Ikon: ${sub.image}` : 'Belum ada ikon'} className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-50 shadow-sm dark:bg-slate-900/60">

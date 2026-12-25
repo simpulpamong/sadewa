@@ -389,7 +389,7 @@ export default function FormatParser() {
     setExpanded({});
     setMsg('');
     setSamples(Object.fromEntries(f.map(x => [x.key, defaultSample(x)])));
-  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sel, subs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------------------------------------------------------------- groups dropdown */
 
