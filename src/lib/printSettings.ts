@@ -70,6 +70,7 @@ export function mergePrintSettings(partial?: Partial<PrintSettings> | null): Pri
 export const KOP_BUILTIN_LOGOS: Array<{ value: string; label: string; src: string }> = [
   { value: 'builtin:satpol', label: 'Satpol PP', src: '/assets/satpol.webp' },
   { value: 'builtin:damkar', label: 'Damkar', src: '/assets/damkar.webp' },
+  { value: 'builtin:linmas', label: 'Linmas', src: '/assets/linmas.webp' },
   { value: 'builtin:ponorogo', label: 'Kab. Ponorogo', src: '/assets/ponorogo.webp' },
   { value: '', label: 'Tidak ada / URL', src: '' },
 ];
@@ -86,6 +87,7 @@ export function resolveKopLogoSrc(value: string): string | null {
   if (!value) return null;
   if (value.startsWith('builtin:satpol')) return '/assets/satpol.webp';
   if (value.startsWith('builtin:damkar')) return '/assets/damkar.webp';
+  if (value.startsWith('builtin:linmas')) return '/assets/linmas.webp';
   if (value.startsWith('builtin:ponorogo')) return '/assets/ponorogo.webp';
   if (value.startsWith('http') || value.startsWith('data:')) return value;
   return null;
