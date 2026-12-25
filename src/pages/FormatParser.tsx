@@ -379,13 +379,13 @@ export default function FormatParser() {
       ? sub.format.fields.map(x => ({ ...x, aliases: Array.isArray(x.aliases) ? x.aliases : [] }))
       : [];
     setFields(f);
-    const tpl = String((sub.format as any)?.whatsappTemplate || sub.format?.template || '');
+    const rawTpl = String((sub.format as any)?.whatsappTemplate || sub.format?.template || '');
+    const h = String((sub.format as any)?.whatsappHeader || '').trim();
+    const ftr = String((sub.format as any)?.whatsappFooter || '').trim();
+    const tpl = (h || ftr) ? [h, rawTpl.trim(), ftr].filter(Boolean).join('\n\n') : rawTpl;
     setTemplate(tpl);
     setWaTemplate(tpl);
-    setHeaderFooter({
-      header: String((sub.format as any)?.whatsappHeader || ''),
-      footer: String((sub.format as any)?.whatsappFooter || ''),
-    });
+    setHeaderFooter({ header: '', footer: '' });
     setExpanded({});
     setMsg('');
     setSamples(Object.fromEntries(f.map(x => [x.key, defaultSample(x)])));
@@ -531,10 +531,13 @@ export default function FormatParser() {
         : [];
       if (!nextFields.length) throw new Error('Berkas tidak memuat daftar kolom (format.fields).');
       setFields(nextFields);
-      const tpl = String(incoming.whatsappTemplate || incoming.template || '');
+      const rawTpl = String(incoming.whatsappTemplate || incoming.template || '');
+      const h = String(incoming.whatsappHeader || '').trim();
+      const ftr = String(incoming.whatsappFooter || '').trim();
+      const tpl = (h || ftr) ? [h, rawTpl.trim(), ftr].filter(Boolean).join('\n\n') : rawTpl;
       setTemplate(tpl);
       setWaTemplate(tpl);
-      setHeaderFooter({ header: String(incoming.whatsappHeader || ''), footer: String(incoming.whatsappFooter || '') });
+      setHeaderFooter({ header: '', footer: '' });
       setSamples(Object.fromEntries(nextFields.map(f => [f.key, defaultSample(f)])));
       dialog.toast(`Format dimuat dari berkas — ${nextFields.length} kolom.`, 'success');
     } catch (e: any) {
@@ -572,8 +575,8 @@ export default function FormatParser() {
             options: metaOf(f.type).needsOptions ? (f.options || []).filter(Boolean) : undefined,
           })),
           whatsappTemplate: waTemplate || template,
-          whatsappHeader: headerFooter.header || undefined,
-          whatsappFooter: headerFooter.footer || undefined,
+          whatsappHeader: undefined,
+          whatsappFooter: undefined,
           version: (sub.format?.version || 1) + 1,
         },
       };
@@ -816,18 +819,7 @@ export default function FormatParser() {
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2.5 font-mono text-xs custom-scrollbar focus:border-blue-500 focus:outline-none transition"
                     placeholder={"*LAPORAN KEGIATAN*\n\n*Hari/Tanggal:* {tanggal}\n*Waktu:* {waktu}\n*Rincian:* {rincian}\n*Lokasi:* {lokasi}"}
                   />
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    <label className="block">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Header (opsional)</span>
-                      <input value={headerFooter.header} onChange={e => setHeaderFooter(p => ({ ...p, header: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-2 text-xs focus:border-blue-500 focus:outline-none" placeholder="Opsional" />
-                    </label>
-                    <label className="block">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Footer (opsional)</span>
-                      <input value={headerFooter.footer} onChange={e => setHeaderFooter(p => ({ ...p, footer: e.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-2 text-xs focus:border-blue-500 focus:outline-none" placeholder="Opsional" />
-                    </label>
-                  </div>
+
                 </div>
               </div>
             )}
