@@ -375,11 +375,14 @@ async function createApp(): Promise<express.Express> {
   function normKopLogo(v: any): string {
     const s = String(v ?? '').trim(); if (!s) return '';
     const low = s.toLowerCase();
-    if (low === 'logo1' || low === 'logo2' || low === 'logo3') return low;
-    if (s === '/assets/satpol.webp') return 'logo1';
-    if (s === '/assets/damkar.webp') return 'logo2';
-    if (s === '/assets/ponorogo.webp') return 'logo3';
-    if (/^https?:\/\//i.test(s) || s.startsWith('/assets/')) return s.slice(0, 500);
+    // modern builtin ids
+    if (low === 'builtin:satpol' || low === 'builtin:damkar' || low === 'builtin:linmas' || low === 'builtin:ponorogo') return low;
+    // legacy ids / paths
+    if (low === 'logo1' || s === '/assets/satpol.webp') return 'builtin:satpol';
+    if (low === 'logo2' || s === '/assets/damkar.webp') return 'builtin:damkar';
+    if (low === 'logo4' || s === '/assets/linmas.webp') return 'builtin:linmas';
+    if (low === 'logo3' || s === '/assets/ponorogo.webp') return 'builtin:ponorogo';
+    if (/^https?:\/\//i.test(s) || s.startsWith('data:image/') || s.startsWith('/assets/')) return s.slice(0, 500);
     return '';
   }
   const DEFAULT_PRINT = {

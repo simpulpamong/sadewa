@@ -57,7 +57,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
 
 export function mergePrintSettings(partial?: Partial<PrintSettings> | null): PrintSettings {
   if (!partial) return { ...DEFAULT_PRINT_SETTINGS };
-  return {
+  const merged = {
     kop: { ...DEFAULT_PRINT_SETTINGS.kop, ...(partial.kop || {}) },
     tandaTangan: {
       beritaAcara: { ...DEFAULT_PRINT_SETTINGS.tandaTangan.beritaAcara, ...(partial.tandaTangan?.beritaAcara || {}) },
@@ -65,6 +65,9 @@ export function mergePrintSettings(partial?: Partial<PrintSettings> | null): Pri
     },
     footer: partial.footer ?? DEFAULT_PRINT_SETTINGS.footer,
   };
+  merged.kop.logoLeftUrl = normalizeKopLogoValue(merged.kop.logoLeftUrl);
+  merged.kop.logoRightUrl = normalizeKopLogoValue(merged.kop.logoRightUrl);
+  return merged;
 }
 
 export const KOP_BUILTIN_LOGOS: Array<{ value: string; label: string; src: string }> = [
@@ -77,18 +80,25 @@ export const KOP_BUILTIN_LOGOS: Array<{ value: string; label: string; src: strin
 
 /** Normalisasi nilai logo agar selalu string (bukan undefined). */
 export function normalizeKopLogoValue(raw: string): string {
-  if (!raw) return '';
-  if (raw.startsWith('builtin:') || raw.startsWith('http') || raw.startsWith('data:')) return raw;
-  return raw;
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  const low = v.toLowerCase();
+  if (low === 'logo1' || v === '/assets/satpol.webp') return 'builtin:satpol';
+  if (low === 'logo2' || v === '/assets/damkar.webp') return 'builtin:damkar';
+  if (low === 'logo4' || v === '/assets/linmas.webp') return 'builtin:linmas';
+  if (low === 'logo3' || v === '/assets/ponorogo.webp') return 'builtin:ponorogo';
+  if (v.startsWith('builtin:') || v.startsWith('http') || v.startsWith('data:') || v.startsWith('/assets/')) return v;
+  return v;
 }
 
 /** Resolve src pratinjau untuk logo kop. */
 export function resolveKopLogoSrc(value: string): string | null {
-  if (!value) return null;
-  if (value.startsWith('builtin:satpol')) return '/assets/satpol.webp';
-  if (value.startsWith('builtin:damkar')) return '/assets/damkar.webp';
-  if (value.startsWith('builtin:linmas')) return '/assets/linmas.webp';
-  if (value.startsWith('builtin:ponorogo')) return '/assets/ponorogo.webp';
-  if (value.startsWith('http') || value.startsWith('data:')) return value;
+  const v = normalizeKopLogoValue(value);
+  if (!v) return null;
+  if (v === 'builtin:satpol') return '/assets/satpol.webp';
+  if (v === 'builtin:damkar') return '/assets/damkar.webp';
+  if (v === 'builtin:linmas') return '/assets/linmas.webp';
+  if (v === 'builtin:ponorogo') return '/assets/ponorogo.webp';
+  if (v.startsWith('http') || v.startsWith('data:') || v.startsWith('/assets/')) return v;
   return null;
 }
