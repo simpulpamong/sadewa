@@ -456,12 +456,14 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
     }
   }
   for (const f of fields) {
-    const raw = sec[f.key] ?? values[f.key] ?? '';
+    // Prefer structured client form value (source of truth) over parsed text.
+    const clientVal = String(values[f.key] ?? '').trim();
+    const raw = clientVal || sec[f.key] || '';
     if (f.type === 'multiline') {
       const ls = linesOf(String(raw), true);
-      values[f.key] = ls.length ? ls.join('\n') : '';
+      values[f.key] = ls.length ? ls.join('\n') : clientVal;
     } else if (f.type === 'time') {
-      values[f.key] = normalizeTime(raw);
+      values[f.key] = normalizeTime(raw) || clientVal;
     } else {
       let v = single(raw, false);
       // cleanup: generic jam/waktu field polluted by narrative text -> keep time/range if present
@@ -472,7 +474,7 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
           || v.match(/(\d{1,2}[.:,]\s*\d{2}\s*(?:WIB|wib)(?:\s*\/\s*selesai)?)/i);
         if (tr) v = tr[1].replace(/\s+/g,' ').trim();
       }
-      values[f.key] = v;
+      values[f.key] = v || clientVal;
     }
   }
 

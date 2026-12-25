@@ -34,7 +34,45 @@ const DEFAULT_FIELDS: Array<{ key: string; label: string }> = [
 function getVal(it: RekapItem, key: string): string {
   if (!key) return '';
   const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
-  const v = it?.[key] ?? it?.[key.toLowerCase()] ?? dv?.[key] ?? it?.fields?.[key] ?? it?.parsed?.[key];
+  const normKey = String(key).toLowerCase().trim();
+  const pick = (obj: any) => {
+    if (!obj || typeof obj !== 'object') return undefined;
+    if (obj[key] !== undefined && obj[key] !== null && String(obj[key]).trim() !== '') return obj[key];
+    if (obj[normKey] !== undefined && obj[normKey] !== null && String(obj[normKey]).trim() !== '') return obj[normKey];
+    // case-insensitive exact match
+    for (const [k, v] of Object.entries(obj)) {
+      if (k.toLowerCase() === normKey && v !== undefined && v !== null && String(v).trim() !== '') return v;
+    }
+    return undefined;
+  };
+  let v = pick(it) ?? pick(dv) ?? pick(it?.fields) ?? pick(it?.parsed);
+
+  // semantic alias fallback (for common naming differences)
+  if ((v === undefined || v === null || String(v).trim() === '') && normKey) {
+    const aliases: Record<string, RegExp[]> = {
+      pelapor: [/pelapor/, /yang.?melapor/, /melaporkan/, /petugas/],
+      waktu: [/^waktu$/, /^jam$/, /jam_kejadian/, /waktu_kejadian/, /pukul/],
+      tanggal: [/^tanggal$/, /^tgl$/, /hari_tanggal/, /tanggal_kejadian/],
+      lokasi: [/^lokasi$/, /alamat/, /tempat/, /lokasi_kejadian/],
+      kronologi: [/kronolog/, /uraian_kejadian/],
+      tindakan: [/tindakan/, /penanganan/, /upaya/],
+      keterangan: [/keterangan/, /catatan/],
+    };
+    const patterns = aliases[normKey] || [];
+    if (patterns.length) {
+      const findIn = (obj: any) => {
+        if (!obj || typeof obj !== 'object') return undefined;
+        for (const [k, val] of Object.entries(obj)) {
+          if (val === undefined || val === null || String(val).trim() === '') continue;
+          const lk = k.toLowerCase();
+          if (patterns.some((re) => re.test(lk))) return val;
+        }
+        return undefined;
+      };
+      v = findIn(dv) ?? findIn(it?.parsed) ?? findIn(it);
+    }
+  }
+
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.join(', ');
   if (typeof v === 'object') return JSON.stringify(v);
@@ -360,7 +398,12 @@ export default function Rekap() {
     if (selectedSub?.format?.fields?.length) {
       return selectedSub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
     }
-    return DEFAULT_FIELDS;
+    // Tanpa subkategori spesifik: tampilkan kolom umum saja agar tidak kosong/mismatch antar format.
+    return [
+      { key: 'lokasi', label: 'Lokasi', type: 'location' },
+      { key: 'tanggal', label: 'Tanggal', type: 'date' },
+      { key: 'pelapor', label: 'Pelapor/Petugas' },
+    ];
   }, [selectedSub]);
 
   const catName = useCallback((id: string) => cats.find(c => c.id === id)?.name || id || '-', [cats]);
