@@ -564,19 +564,23 @@ export default function FormatParser() {
         config: sub.config,
         format: {
           template: waTemplate || template,
-          fields: fields.map(f => ({
-            key: f.key,
-            label: f.label,
-            aliases: Array.from(new Set([...(f.aliases || []), ...aliasSuggestions(f).slice(0, 2)])),
-            required: !!f.required,
-            type: f.type || 'text',
-            placeholder: f.placeholder || undefined,
-            helper: f.helper || undefined,
-            options: metaOf(f.type).needsOptions ? (f.options || []).filter(Boolean) : undefined,
-          })),
+          fields: fields.map(f => {
+            const base: any = {
+              key: f.key,
+              label: f.label,
+              aliases: Array.from(new Set([...(f.aliases || []), ...aliasSuggestions(f).slice(0, 2)])),
+              required: !!f.required,
+              type: f.type || 'text',
+            };
+            if (f.placeholder && String(f.placeholder).trim()) base.placeholder = String(f.placeholder);
+            if (f.helper && String(f.helper).trim()) base.helper = String(f.helper);
+            const opts = metaOf(f.type).needsOptions ? (f.options || []).map(o => String(o).trim()).filter(Boolean) : [];
+            if (opts.length) base.options = opts;
+            return base;
+          }),
           whatsappTemplate: waTemplate || template,
-          whatsappHeader: undefined,
-          whatsappFooter: undefined,
+          whatsappHeader: '',
+          whatsappFooter: '',
           version: (sub.format?.version || 1) + 1,
         },
       };
