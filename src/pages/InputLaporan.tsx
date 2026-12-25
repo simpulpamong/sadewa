@@ -273,7 +273,9 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
 
   /* ----- Auto-select subkategori ----- */
   useEffect(() => {
+    if (!catId) { setSubId(''); return; }
     const scoped = subs.filter(s => s.categoryId === catId);
+    if (!subs.length) return; // tunggu metadata siap agar pilihan restore tidak hilang
     setSubId(prev => (prev && scoped.some(s => s.id === prev)) ? prev : (scoped.length === 1 ? scoped[0].id : ''));
   }, [catId, subs]);
 
