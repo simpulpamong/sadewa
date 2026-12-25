@@ -218,10 +218,6 @@ export default function KategoriFolder() {
             <span><b className="text-slate-700 dark:text-slate-200 tabular-nums">{cats.length}</b> kategori</span>
             <span>·</span>
             <span><b className="text-slate-700 dark:text-slate-200 tabular-nums">{subs.length}</b> subkategori</span>
-            <span>·</span>
-            <span><b className="text-slate-700 dark:text-slate-200 tabular-nums">{totalFieldsAll}</b> kolom format</span>
-            <span>·</span>
-            <span><b className="text-slate-700 dark:text-slate-200 tabular-nums">{totalWa}</b> template WA aktif</span>
             {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" /> : null}
           </div>
         </div>
@@ -369,10 +365,7 @@ export default function KategoriFolder() {
                         </span>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      {cat.description ? <>{cat.description} · </> : null}
-                      slug: {cat.slug} · {children.length} sub · {totalF} kolom · logo {getCategoryLogoLabel(cat as any)}
-                    </div>
+                    {cat.description ? <div className="mt-0.5 text-xs text-slate-500">{cat.description}</div> : null}
                   </div>
                   {isSuper && (
                     <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
@@ -403,11 +396,9 @@ export default function KategoriFolder() {
                     ) : null}
                     {children.map(sub => {
                       const Icon = getKategoriIcon(sub.image);
-                      const fieldCount = sub.format?.fields?.length || 0;
-                      const hasWaTemplate = !!((sub.format as any)?.whatsappTemplate || (sub.format as any)?.template);
                       return (
                         <div key={sub.id} className="flex items-center gap-3 px-6 py-3 transition hover:bg-slate-50/60 dark:hover:bg-slate-800/20 sm:px-12 group">
-                          <span title={Icon ? `Ikon: ${sub.image}` : 'Belum ada ikon'} className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-50 shadow-sm dark:bg-slate-900/60">
+                          <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-50 shadow-sm dark:bg-slate-900/60">
                             {Icon
                               ? <Icon size={44} aria-label={`Ikon ${sub.name}`} />
                               : <span className="grid h-full w-full place-items-center rounded-xl border border-dashed border-slate-300 text-slate-400 dark:border-slate-700"><Shapes className="h-4 w-4" /></span>
@@ -417,22 +408,6 @@ export default function KategoriFolder() {
                             <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                               {sub.name}
                               {!sub.active && <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">nonaktif</span>}
-                              {sub.image && <span className="rounded-full border border-blue-500/20 bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">ikon {sub.image}</span>}
-                              {fieldCount > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
-                                  <FileText className="h-3 w-3" />{fieldCount} kolom
-                                </span>
-                              )}
-                              {hasWaTemplate && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/20 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
-                                  <Tag className="h-3 w-3" />WA template
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 text-xs text-slate-500">
-                              slug: {sub.slug}
-                              {sub.config?.reportSheet ? ` · sheet: ${sub.config.reportSheet}` : ''}
-                              {sub.config?.driveFolder ? ` · drive: ${sub.config.driveFolder}` : ''}
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">

@@ -733,10 +733,6 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         {!embedded && (
           <div className="mb-4">
             <h2 className="text-lg font-bold text-slate-800 dark:text-white">Buat Laporan</h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Kolom laporan mengikuti format subkategori — tanggal pakai kalender, jam pakai picker, lokasi pakai peta Leaflet.
-              Pesan WhatsApp tersusun otomatis dari nilai kolom.
-            </p>
           </div>
         )}
 
