@@ -579,23 +579,25 @@ function TopLeftOverlay({
 }) {
   return (
     <div className="absolute left-[10px] top-[10px] z-[500] flex flex-col gap-2">
-      <button
-        type="button"
-        onClick={onToggleReports}
-        title={showReports ? 'Sembunyikan titik laporan' : 'Tampilkan titik laporan'}
-        className={clsx(
-          'flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-md backdrop-blur-sm text-[11px] font-semibold transition-all',
-          showReports
-            ? 'border-blue-500 bg-blue-600 text-white'
-            : 'border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:bg-blue-600 hover:text-white',
-        )}
-      >
-        <Camera size={14} />
-        <span>Titik Laporan</span>
-        <span className={clsx('ml-0.5 rounded-full px-1.5 py-0.5 text-[10px]', showReports ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-200')}>
-          {reportCount}
-        </span>
-      </button>
+      {reportCount > 0 && (
+        <button
+          type="button"
+          onClick={onToggleReports}
+          title={showReports ? 'Sembunyikan titik laporan' : 'Tampilkan titik laporan'}
+          className={clsx(
+            'flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-md backdrop-blur-sm text-[11px] font-semibold transition-all',
+            showReports
+              ? 'border-blue-500 bg-blue-600 text-white'
+              : 'border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:bg-blue-600 hover:text-white',
+          )}
+        >
+          <Camera size={14} />
+          <span>Titik Laporan</span>
+          <span className={clsx('ml-0.5 rounded-full px-1.5 py-0.5 text-[10px]', showReports ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-200')}>
+            {reportCount}
+          </span>
+        </button>
+      )}
 
       {app.geo.loading ? (
         <div className="flex items-center gap-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 px-2.5 py-1.5 shadow-md backdrop-blur-sm">
