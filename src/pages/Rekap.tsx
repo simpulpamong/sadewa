@@ -116,13 +116,22 @@ interface DetailModalProps {
   onTrash: (item: RekapItem) => void;
   onWa: (item: RekapItem) => void;
   onPrintBA: (item: RekapItem) => void;
+  onOpenPhotos: (item: RekapItem, index?: number) => void;
   loadPrintSet: () => Promise<any>;
 }
 
-function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash, onWa, onPrintBA }: DetailModalProps) {
+function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash, onWa, onPrintBA, onOpenPhotos }: DetailModalProps) {
   if (!item) return null;
   const catName = cats.find(c => c.id === item.categoryId)?.name || item.categoryId || '-';
   const subName = subs.find(s => s.id === item.subcategoryId)?.name || item.subcategoryId || '-';
+  const sub = subs.find(s => s.id === item.subcategoryId);
+  const fields = (sub?.format?.fields?.length
+    ? sub.format.fields.map((f: any) => ({ key: f.key, label: f.label || f.key }))
+    : (item?.formatFields?.length
+      ? item.formatFields.map((f: any) => ({ key: f.key || f.label, label: f.label || f.key }))
+      : (Object.keys(item?.dynamicValues || item?.parsed?.dynamic || {}).length
+        ? Object.keys(item?.dynamicValues || item?.parsed?.dynamic || {}).map((k) => ({ key: k, label: k }))
+        : (formatFields?.length ? formatFields : DEFAULT_FIELDS))));
   const lat = Number(item.lat ?? item.latitude);
   const lng = Number(item.lng ?? item.longitude);
   const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
@@ -162,13 +171,13 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
         </div>
 
         {/* Kolom format */}
-        {formatFields.length > 0 && (
+        {fields.length > 0 && (
           <div>
             <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Data Laporan</h4>
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
               <table className="w-full text-sm">
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {formatFields.map(f => {
+                  {fields.map((f: { key: string; label: string }) => {
                     const val = formatCellValue(f.key, getVal(item, f.key));
                     return (
                       <tr key={f.key} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20">
@@ -208,6 +217,45 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
                   </a>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Foto */}
+        {Array.isArray(item.photos) && item.photos.length > 0 && (
+          <div>
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Foto ({item.photos.length})</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {item.photos.map((p: any, i: number) => {
+                const thumb = p.fileId
+                  ? `https://drive.google.com/thumbnail?id=${p.fileId}&sz=w400`
+                  : (p.link || '');
+                return (
+                  <button key={p.fileId || p.link || i} type="button" onClick={() => onOpenPhotos(item, i)}
+                    className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                    {thumb ? (
+                      <img src={thumb} alt={p.namaFile || `Foto ${i + 1}`} className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]" loading="lazy"
+                        onError={(e) => {
+                          const img = e.currentTarget as HTMLImageElement;
+                          const step = Number(img.dataset.fallback || '0');
+                          const cands = p.fileId ? [
+                            `https://drive.google.com/thumbnail?id=${p.fileId}&sz=w400`,
+                            `https://lh3.googleusercontent.com/d/${p.fileId}=w400`,
+                            `https://drive.google.com/uc?export=view&id=${p.fileId}`,
+                            p.link || '',
+                          ].filter(Boolean) : [p.link || ''].filter(Boolean);
+                          const next = cands[step + 1];
+                          if (next) { img.dataset.fallback = String(step + 1); img.src = next; }
+                          else { img.style.display = 'none'; (img.nextElementSibling as HTMLElement | null)?.classList.remove('hidden'); }
+                        }} />
+                    ) : null}
+                    <div className={thumb ? "hidden absolute inset-0 grid place-items-center text-[11px] text-slate-400 p-2 text-center" : "absolute inset-0 grid place-items-center text-[11px] text-slate-400 p-2 text-center"}>
+                      Foto tidak dapat dimuat.<br/>Klik untuk coba buka.
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-2 py-1.5 text-[10px] text-white truncate">{p.namaFile || `Foto ${i + 1}`}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -421,12 +469,12 @@ export default function Rekap() {
     URL.revokeObjectURL(a.href);
   };
 
-  const openPhotos = (it: RekapItem) => {
+  const openPhotos = (it: RekapItem, startIndex = 0) => {
     const imgs: LightboxImage[] = (Array.isArray(it.photos) ? it.photos : []).map((p: any) => ({
-      src: p.link || (p.fileId ? `https://drive.google.com/uc?export=view&id=${p.fileId}` : ''),
-      name: p.namaFile, fileId: p.fileId, link: p.link,
-    })).filter((x: LightboxImage) => x.src);
-    if (imgs.length) { setLb({ open: true, images: imgs, index: 0 }); return; }
+      src: p.fileId ? `https://drive.google.com/thumbnail?id=${p.fileId}&sz=w1600` : (p.link || ''),
+      name: p.namaFile, fileId: p.fileId, link: p.link || p.folderUrl || '',
+    })).filter((x: LightboxImage) => x.src || x.fileId || x.link);
+    if (imgs.length) { setLb({ open: true, images: imgs, index: Math.min(Math.max(0, startIndex), imgs.length - 1) }); return; }
     if (it.folderDrive) window.open(it.folderDrive, '_blank', 'noopener,noreferrer');
     else dialog_no_photos();
   };
@@ -639,10 +687,10 @@ export default function Rekap() {
                       </td>
                       <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap text-slate-500 text-[12px]">{it.waktuSubmit || '-'}</td>
                       {!subId && <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">{catName(it.categoryId)} / {subName(it.subcategoryId)}</td>}
-                      {formatFields.map(f => {
+                      {formatFields.map((f) => {
                         const rawVal = getVal(it, f.key) || (f.key === 'tanggal' ? it.tanggal : f.key === 'lokasi' ? it.lokasi : f.key === 'pelapor' ? it.pelapor : '') || '';
                         const displayVal = formatCellValue(f.key, rawVal);
-                        const isLoc = f.type === 'location' || /^lokasi$/.test(f.key);
+                        const isLoc = (f as any).type === 'location' || /^lokasi$/.test(f.key);
                         return (
                           <td key={f.key} className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-700 dark:text-slate-300 max-w-[260px]">
                             <div className="line-clamp-3 whitespace-pre-wrap break-words" title={displayVal}>
@@ -763,6 +811,7 @@ export default function Rekap() {
         onTrash={(it) => { setDetailItem(null); setTrashItem(it); }}
         onWa={openWaFor}
         onPrintBA={printBA}
+        onOpenPhotos={(it, index=0) => openPhotos(it, index)}
         loadPrintSet={loadPrintSet}
       />
 

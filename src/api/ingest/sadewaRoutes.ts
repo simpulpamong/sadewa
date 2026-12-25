@@ -213,6 +213,33 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   const formatFields = useFormatColumns ? format.fields!.map((f: any) => ({ key: String(f.key), label: String(f.label || f.key) })) : undefined;
   if (!dynamicValues) dynamicValues = (parsed as any)?.dynamic && typeof (parsed as any).dynamic === 'object' ? (parsed as any).dynamic : undefined;
 
+  // Fallback: isi field umum dari dynamicValues bila parser semantik tidak mengisi.
+  const dv = (dynamicValues && typeof dynamicValues === 'object') ? dynamicValues as Record<string, any> : {};
+  const dvGet = (...patterns: RegExp[]) => {
+    for (const [k, v] of Object.entries(dv)) {
+      const val = Array.isArray(v) ? v.join(', ') : String(v ?? '').trim();
+      if (!val) continue;
+      if (patterns.some((re) => re.test(k))) return val;
+    }
+    // also try matching by field label
+    for (const f of (format.fields || []) as any[]) {
+      const key = String(f?.key || '');
+      const label = String(f?.label || '');
+      const valRaw = dv[key];
+      const val = Array.isArray(valRaw) ? valRaw.join(', ') : String(valRaw ?? '').trim();
+      if (!val) continue;
+      if (patterns.some((re) => re.test(label) || re.test(key))) return val;
+    }
+    return '';
+  };
+  const topLokasi = parsed.lokasi || dvGet(/^(lokasi|alamat|tempat|lokasi_kejadian)$/i, /lokasi|alamat|tempat/i);
+  const topTanggal = parsed.tanggal || dvGet(/^(tanggal|tgl|hari_tanggal|tanggal_kejadian)$/i, /tanggal|tgl/i);
+  const topWaktu = (parsed as any).waktu || parsed.waktuLaporanMasuk || dvGet(/^(waktu|jam|pukul|jam_kejadian|waktu_kejadian)$/i, /waktu|jam|pukul/i);
+  const topPelapor = parsed.yangMelaporkan || parsed.namaDanru || parsed.danru || dvGet(/pelapor|petugas|yang_melapor|nama_pelapor|pelapor_petugas/i);
+  const topKronologi = parsed.kronologi || dvGet(/kronolog|uraian_kejadian/i);
+  const topTindakan = parsed.tindakan || dvGet(/tindakan|penanganan|upaya/i);
+  const topKeterangan = parsed.keterangan || dvGet(/keterangan|catatan/i);
+
   const photoWithGps = links.find((p) => p.meta?.hasGps && Number.isFinite(p.meta?.lat) && Number.isFinite(p.meta?.lng));
   const bodyLat = Number((body.data as any)?.lat);
   const bodyLng = Number((body.data as any)?.lng);
@@ -223,14 +250,15 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   const alamatFoto = (photoWithGps?.meta as any)?.address
     || (links.find((p) => (p.meta as any)?.address)?.meta as any)?.address
     || str(body.data?.alamat, 500)
+    || topLokasi
     || null;
   const waktuFoto = photoWithGps?.meta?.datetime || null;
   await writeRekap({
     reportId, categoryId: (resolved as any).category?.id, subcategoryId: (resolved as any).subcategory?.id,
     categoryName: (resolved as any).category?.name || storage.displayName, subcategoryName: (resolved as any).subcategory?.name || storage.displayName,
     waktuSubmit: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
-    tanggal: parsed.tanggal, lokasi: parsed.lokasi, pelapor: parsed.yangMelaporkan || parsed.namaDanru || parsed.danru,
-    kronologi: parsed.kronologi, tindakan: parsed.tindakan, keterangan: parsed.keterangan, status: 'TERSIMPAN',
+    tanggal: topTanggal, lokasi: topLokasi, waktu: topWaktu, pelapor: topPelapor,
+    kronologi: topKronologi, tindakan: topTindakan, keterangan: topKeterangan, status: 'TERSIMPAN',
     folderDrive: folderUrl, folderId: links[0]?.folderId, jumlahFoto: links.length,
     photos: links.map(p => ({ link: p.link, namaFile: p.namaFile, fileId: p.fileId, folderId: p.folderId, source: p.source, meta: p.meta || null })),
     rawText: laporan.slice(0, 15000),
