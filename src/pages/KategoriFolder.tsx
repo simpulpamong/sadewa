@@ -371,7 +371,7 @@ export default function KategoriFolder() {
                     </div>
                     <div className="mt-0.5 text-xs text-slate-500">
                       {cat.description ? <>{cat.description} · </> : null}
-                      slug: {cat.slug} · {children.length} sub · {totalF} kolom · logo {isDamkarCategory(cat as any) ? 'Damkar' : 'Satpol PP'}
+                      slug: {cat.slug} · {children.length} sub · {totalF} kolom · logo {getCategoryLogoLabel(cat as any)}
                     </div>
                   </div>
                   {isSuper && (
