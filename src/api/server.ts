@@ -562,24 +562,31 @@ async function createApp(): Promise<express.Express> {
       const options = Array.isArray(raw?.options)
         ? Array.from(new Set(raw.options.slice(0, 40).map((o: any) => safeStr(o, 120).trim()).filter(Boolean)))
         : [];
-      fields.push({
+      const field: any = {
         key, label,
         aliases: Array.isArray(raw?.aliases) ? Array.from(new Set(raw.aliases.slice(0, 24).map((a: any) => safeStr(a, 120).trim()).filter(Boolean))) : [],
         required: Boolean(raw?.required),
         type,
-        placeholder: safeStr(raw?.placeholder, 160) || undefined,
-        helper: safeStr(raw?.helper, 240) || undefined,
-        options: ['select','radio','checklist'].includes(type) && options.length ? options : undefined,
-      });
+      };
+      const placeholder = safeStr(raw?.placeholder, 160);
+      const helper = safeStr(raw?.helper, 240);
+      if (placeholder) field.placeholder = placeholder;
+      if (helper) field.helper = helper;
+      if (['select','radio','checklist'].includes(type) && options.length) field.options = options;
+      fields.push(field);
     }
-    return {
+    const out: any = {
       template: safeStr(base.template, 20000),
       fields,
-      whatsappTemplate: safeStr(base.whatsappTemplate, 20000) || undefined,
-      whatsappHeader: safeStr(base.whatsappHeader, 4000) || undefined,
-      whatsappFooter: safeStr(base.whatsappFooter, 4000) || undefined,
       version: Math.max(1, Math.min(999999, Number(base.version) || 1)),
     };
+    const waTpl = safeStr(base.whatsappTemplate, 20000);
+    const waHeader = safeStr(base.whatsappHeader, 4000);
+    const waFooter = safeStr(base.whatsappFooter, 4000);
+    if (waTpl) out.whatsappTemplate = waTpl;
+    if (waHeader) out.whatsappHeader = waHeader;
+    if (waFooter) out.whatsappFooter = waFooter;
+    return out;
   }
   function catPayload(b: any, isCreate: boolean) {
     const has = (k: string) => !!b && Object.prototype.hasOwnProperty.call(b, k) && b[k] !== undefined;
