@@ -10,7 +10,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
-import { Dropdown, DateRangePicker, Modal, ImageLightbox, DatePicker, type LightboxImage } from '@/components/ui';
+import { Dropdown, DateRangePicker, Modal, ImageLightbox, DatePicker, useDialog, type LightboxImage } from '@/components/ui';
 import { buildBeritaAcara, buildBeritaAcaraBulk, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
 import { renderTemplateTokens, formatIsoDateId } from '@/features/input/lib/dynamicParse';
@@ -304,6 +304,7 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
 
 export default function Rekap() {
   const { token, isSuper, user } = useAuth();
+  const dialog = useDialog();
   const [cats, setCats] = useState<ReportCategory[]>([]);
   const [subs, setSubs] = useState<ReportSubcategory[]>([]);
   const [items, setItems] = useState<RekapItem[]>([]);
@@ -566,7 +567,13 @@ export default function Rekap() {
 
   const trashSelected = useCallback(async () => {
     if (!selectedItems.length) return;
-    const ok = window.confirm(`Pindahkan ${selectedItems.length} laporan terpilih ke Sampah? Laporan masih bisa dipulihkan dari menu Sampah.`);
+    const ok = await dialog.confirm({
+      title: 'Pindahkan ke Sampah',
+      message: `Pindahkan ${selectedItems.length} laporan terpilih ke Sampah? Laporan masih bisa dipulihkan dari menu Sampah.`,
+      confirmLabel: 'Pindahkan',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
     if (!ok) return;
     setBusy(true); setErr(''); setMsg('');
     let okCount = 0; let failCount = 0;
