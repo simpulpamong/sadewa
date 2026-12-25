@@ -12,6 +12,7 @@ import {
   ClipboardCheck, FileImage, Info, ZoomIn,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
 import { Dropdown, Switch, useDialog, Modal } from '@/components/ui';
@@ -175,17 +176,26 @@ function nowHm() {
 /* Komponen                                                                    */
 /* -------------------------------------------------------------------------- */
 
+const DRAFT_FORM_KEY = 'sadewa-admin:input:draft:v1';
+
 export default function InputLaporan({ onDone, embedded = false }: { onDone?: () => void; embedded?: boolean } = {}) {
   const { token, user } = useAuth();
   const dialog = useDialog();
+  const [sp, setSp] = useSearchParams();
   const isSuper = user?.role === 'superadmin';
   const scopes: string[] = useMemo(() => (user as any)?.categoryScopes || [], [(user as any)?.categoryScopes]);
 
   /* ----- State metadata ----- */
   const [cats, setCats] = useState<ReportCategory[]>([]);
   const [subs, setSubs] = useState<ReportSubcategory[]>([]);
-  const [catId, setCatId] = useState('');
-  const [subId, setSubId] = useState('');
+  const [catId, setCatId] = useState(() => {
+    if (embedded) return '';
+    return sp.get('cat') || sp.get('category') || sessionStorage.getItem('sadewa-admin:input:cat') || '';
+  });
+  const [subId, setSubId] = useState(() => {
+    if (embedded) return '';
+    return sp.get('sub') || sp.get('subcategory') || sessionStorage.getItem('sadewa-admin:input:sub') || '';
+  });
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
 
@@ -267,6 +277,36 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     setSubId(prev => (prev && scoped.some(s => s.id === prev)) ? prev : (scoped.length === 1 ? scoped[0].id : ''));
   }, [catId, subs]);
 
+  /* ----- Restore dari URL/session saat metadata siap ----- */
+  useEffect(() => {
+    if (embedded || !subs.length) return;
+    const wantedSub = sp.get('sub') || sp.get('subcategory') || sessionStorage.getItem('sadewa-admin:input:sub') || '';
+    if (wantedSub) {
+      const found = subs.find((s: any) => s.id === wantedSub);
+      if (found) {
+        setCatId((prev) => prev || found.categoryId);
+        setSubId((prev) => (prev === wantedSub ? prev : wantedSub));
+        return;
+      }
+    }
+    const wantedCat = sp.get('cat') || sp.get('category') || sessionStorage.getItem('sadewa-admin:input:cat') || '';
+    if (wantedCat && cats.some((c: any) => c.id === wantedCat)) setCatId((prev) => prev || wantedCat);
+  }, [embedded, subs, cats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ----- Sinkron URL + sessionStorage ----- */
+  useEffect(() => {
+    if (embedded) return;
+    try {
+      if (catId) sessionStorage.setItem('sadewa-admin:input:cat', catId); else sessionStorage.removeItem('sadewa-admin:input:cat');
+      if (subId) sessionStorage.setItem('sadewa-admin:input:sub', subId); else sessionStorage.removeItem('sadewa-admin:input:sub');
+    } catch {}
+    const next = new URLSearchParams(sp);
+    if (catId) next.set('cat', catId); else next.delete('cat');
+    if (subId) next.set('sub', subId); else next.delete('sub');
+    next.delete('category'); next.delete('subcategory');
+    if (next.toString() !== sp.toString()) setSp(next, { replace: true });
+  }, [catId, subId, embedded]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ----- Derivasi format & field ----- */
   const cat = cats.find(c => c.id === catId) || null;
   const scopedSubs = subs.filter(s => s.categoryId === catId);
@@ -277,7 +317,8 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const fields = useMemo(() => buildEffectiveFields(template, format, scope), [template, format, scope]);
   const formFields = useMemo(() => fields.filter(f => !['photo', 'file'].includes(f.type || 'text')), [fields]);
 
-  /* ----- Pre-isi nilai kolom saat subkategori berganti ----- */
+  /* ----- Pre-isi nilai kolom saat subkategori berganti / restore draft ----- */
+  const skipDraftSave = useRef(false);
   useEffect(() => {
     const next: Record<string, FieldValue> = {};
     for (const field of fields) {
@@ -285,9 +326,31 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       else if (field.type === 'time') next[field.key] = nowHm();
       else if (field.type === 'datetime') next[field.key] = `${todayIso()}T${nowHm()}`;
       else if (field.type === 'checklist') next[field.key] = [];
+      else next[field.key] = '';
     }
+    if (!embedded && subId) {
+      try {
+        const raw = sessionStorage.getItem(`${DRAFT_FORM_KEY}:${subId}`);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (saved && typeof saved === 'object') {
+            for (const field of fields) {
+              if (saved[field.key] !== undefined) next[field.key] = saved[field.key];
+            }
+          }
+        }
+      } catch {}
+    }
+    skipDraftSave.current = true;
     setFieldValues(next);
-  }, [subId, fields]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [subId, fields, embedded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ----- Persist progres form per subkategori ----- */
+  useEffect(() => {
+    if (embedded || !subId) return;
+    if (skipDraftSave.current) { skipDraftSave.current = false; return; }
+    try { sessionStorage.setItem(`${DRAFT_FORM_KEY}:${subId}`, JSON.stringify(fieldValues)); } catch {}
+  }, [fieldValues, subId, embedded]);
 
   /* ----- Sinkron koordinat dari kolom lokasi ----- */
   const locationValue = useMemo(() => {
@@ -400,7 +463,19 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
 
   const clearAll = async () => {
     const ok = await dialog.confirm({ title: 'Bersihkan Input', message: 'Hapus semua nilai kolom dan foto? (Draft server tidak terpengaruh.)', confirmLabel: 'Bersihkan', tone: 'warning' });
-    if (ok) { setFieldValues({}); setPhotos([]); }
+    if (ok) {
+      try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
+      const next: Record<string, FieldValue> = {};
+      for (const field of fields) {
+        if (field.type === 'date') next[field.key] = todayIso();
+        else if (field.type === 'time') next[field.key] = nowHm();
+        else if (field.type === 'datetime') next[field.key] = `${todayIso()}T${nowHm()}`;
+        else if (field.type === 'checklist') next[field.key] = [];
+        else next[field.key] = '';
+      }
+      setFieldValues(next);
+      setPhotos([]);
+    }
   };
 
 
@@ -491,7 +566,16 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         ),
       } as any);
 
-      setFieldValues({});
+      try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
+      const next: Record<string, FieldValue> = {};
+      for (const field of fields) {
+        if (field.type === 'date') next[field.key] = todayIso();
+        else if (field.type === 'time') next[field.key] = nowHm();
+        else if (field.type === 'datetime') next[field.key] = `${todayIso()}T${nowHm()}`;
+        else if (field.type === 'checklist') next[field.key] = [];
+        else next[field.key] = '';
+      }
+      setFieldValues(next);
       setPhotos([]);
       setActiveDraftId(null);
       if (onDone) onDone();

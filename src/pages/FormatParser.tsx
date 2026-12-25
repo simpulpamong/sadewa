@@ -23,6 +23,7 @@ import {
   AlignLeft, Type, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
 import { Dropdown, Switch, useDialog } from '@/components/ui';
@@ -304,13 +305,16 @@ function FieldCard({
 /* Halaman utama                                                               */
 /* -------------------------------------------------------------------------- */
 
+const FORMAT_SEL_KEY = 'sadewa-admin:format:sub';
+
 export default function FormatParser() {
   const { token } = useAuth();
   const dialog = useDialog();
+  const [sp, setSp] = useSearchParams();
 
   const [cats, setCats] = useState<ReportCategory[]>([]);
   const [subs, setSubs] = useState<ReportSubcategory[]>([]);
-  const [sel, setSel] = useState('');
+  const [sel, setSel] = useState(() => sp.get('sub') || sp.get('subcategory') || sessionStorage.getItem(FORMAT_SEL_KEY) || '');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -353,6 +357,16 @@ export default function FormatParser() {
   };
 
   useEffect(() => { void load(true); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    try {
+      if (sel) sessionStorage.setItem(FORMAT_SEL_KEY, sel); else sessionStorage.removeItem(FORMAT_SEL_KEY);
+    } catch {}
+    const next = new URLSearchParams(sp);
+    if (sel) next.set('sub', sel); else next.delete('sub');
+    next.delete('subcategory');
+    if (next.toString() !== sp.toString()) setSp(next, { replace: true });
+  }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------------------------------------------------------------- hydrate dari sub terpilih */
 
