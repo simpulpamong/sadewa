@@ -658,8 +658,8 @@ export default function Rekap() {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
             <Printer className="w-4 h-4" />Cetak
           </button>
-          <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
-            <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />Muat Ulang
+          <button onClick={() => void load()} aria-label="Muat ulang" title="Muat ulang" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-sm transition">
+            <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
           </button>
         </div>
       </div>

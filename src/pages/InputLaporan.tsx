@@ -9,7 +9,7 @@ import {
   MapPin, Copy, RotateCcw, ChevronDown, ChevronUp, Settings2, Save, FolderOpen,
   Download, Eye, GripVertical, X, ExternalLink, Image as ImageIcon,
   ChevronLeft, ChevronRight, Navigation, ArrowUp, ArrowDown,
-  ClipboardCheck, FileImage, Info, ZoomIn,
+  ClipboardCheck, FileImage, Info, ZoomIn, RefreshCw,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useSearchParams } from 'react-router-dom';
@@ -761,9 +761,9 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
             <div className="flex items-center justify-between mb-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Kategori</span>
               {!loading && (
-                <button type="button" onClick={() => void loadMeta()} disabled={busy}
-                  className="text-[11px] font-semibold text-blue-500 hover:text-blue-400 disabled:opacity-50">
-                  Muat ulang
+                <button type="button" onClick={() => void loadMeta()} disabled={busy} aria-label="Muat ulang" title="Muat ulang"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-500 disabled:opacity-50">
+                  <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -1113,7 +1113,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-slate-500">Draft server (scope sadewa). Memuat draft akan menghapusnya dari server.</p>
-            <button type="button" onClick={refreshDrafts} disabled={draftBusy} className="text-xs font-semibold text-blue-500">Muat ulang</button>
+            <button type="button" onClick={refreshDrafts} disabled={draftBusy} aria-label="Muat ulang" title="Muat ulang" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-500 disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" /></button>
           </div>
           {draftBusy && !drafts.length ? <div className="py-8 text-center text-sm text-slate-500"><Loader2 className="mr-2 inline h-5 w-5 animate-spin" />Memuat…</div> : null}
           {!draftBusy && !drafts.length ? <div className="py-8 text-center text-sm text-slate-500">Belum ada draft.</div> : null}

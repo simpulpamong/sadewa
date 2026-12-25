@@ -625,9 +625,9 @@ export default function FormatParser() {
           <h2 className="text-lg font-bold text-slate-800 dark:text-white">Format &amp; Parser Laporan</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void load(false)} disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
-            <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />Muat ulang
+          <button type="button" onClick={() => void load(false)} disabled={refreshing} aria-label="Muat ulang" title="Muat ulang"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
+            <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
           </button>
           <button type="button" onClick={() => importRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
