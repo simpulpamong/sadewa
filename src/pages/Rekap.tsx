@@ -198,7 +198,6 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
             { label: 'Kategori', value: catName },
             { label: 'Subkategori', value: subName },
             { label: 'Waktu Submit', value: item.waktuSubmit || '-' },
-            { label: 'Status', value: item.status || 'TERSIMPAN' },
             { label: 'Jumlah Foto', value: String(item.jumlahFoto ?? 0) + ' foto' },
           ].map(r => (
             <div key={r.label} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 px-3 py-2.5">
@@ -492,7 +491,7 @@ export default function Rekap() {
   };
 
   const exportCsv = () => {
-    const cols = ['No', 'ID Laporan', 'Waktu Submit', ...(!subId ? ['Kategori', 'Subkategori'] : []), ...formatFields.map(f => f.label), 'Foto', 'GPS', 'Status'];
+    const cols = ['No', 'ID Laporan', 'Waktu Submit', ...(!subId ? ['Kategori', 'Subkategori'] : []), ...formatFields.map(f => f.label), 'Foto', 'GPS'];
     const rows = [cols.join(';')];
     filtered.forEach((it, idx) => {
       const cells = [
@@ -501,7 +500,6 @@ export default function Rekap() {
         ...formatFields.map(f => `"${formatCellValue(f.key, getVal(it, f.key)).replace(/"/g, '""')}"`),
         String(it.jumlahFoto ?? 0),
         String(Number.isFinite(Number(it.lat)) && Number.isFinite(Number(it.lng)) ? `${Number(it.lat).toFixed(6)},${Number(it.lng).toFixed(6)}` : '-'),
-        it.status || 'TERSIMPAN',
       ];
       rows.push(cells.join(';'));
     });
@@ -754,8 +752,8 @@ export default function Rekap() {
                       {f.label}
                     </th>
                   ))}
-                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Foto/GPS</th>
-                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Status</th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Foto</th>
+                  <th className="text-left px-3 py-2.5 font-bold border-b border-r border-slate-200 dark:border-slate-700/80 whitespace-nowrap">GPS</th>
                   <th className="text-left px-3 py-2.5 font-bold border-b border-slate-200 dark:border-slate-700/80 whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
@@ -795,15 +793,12 @@ export default function Rekap() {
                         );
                       })}
                       <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap">
-                        <div className="flex flex-col gap-1">
-                          <button onClick={() => openPhotos(it)} className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline text-[12px]">
-                            <ImageIcon className="w-3.5 h-3.5" />{it.jumlahFoto ?? 0} foto
-                          </button>
-                          {hasGps && <LocationModal lat={latv} lng={lngv} lokasi={it.lokasi} reportId={it.reportId} />}
-                        </div>
+                        <button onClick={() => openPhotos(it)} className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline text-[12px]">
+                          <ImageIcon className="w-3.5 h-3.5" />{it.jumlahFoto ?? 0} foto
+                        </button>
                       </td>
                       <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap">
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold">{it.status || 'TERSIMPAN'}</span>
+                        {hasGps ? <LocationModal lat={latv} lng={lngv} lokasi={it.lokasi} reportId={it.reportId} /> : <span className="text-slate-400 text-[11px]">—</span>}
                       </td>
                       <td className="px-3 py-2.5 border-b border-slate-100 dark:border-slate-800/80">
                         <div className="flex items-center gap-0.5">
@@ -933,11 +928,6 @@ export default function Rekap() {
                 </label>
               );
             })}
-            <label className="block">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase">Status</span>
-              <Dropdown value={editForm.status || 'TERSIMPAN'} onChange={v => setEditForm(prev => ({ ...prev, status: v }))}
-                options={['TERSIMPAN', 'DIPROSES', 'SELESAI', 'DIBATALKAN'].map(s => ({ value: s, label: s }))} />
-            </label>
           </div>
           {editItem?.folderDrive && <div className="text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a> · Tersimpan di Firestore.</div>}
         </div>
