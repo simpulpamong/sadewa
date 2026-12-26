@@ -402,19 +402,56 @@ export async function handleDriveUpload(req: Request, res: Response) {
 
 export async function handleDriveStorage(_req: Request, res: Response) {
   try {
-    const about = await withDriveFallback(async (drive) =>
-      drive.about.get({ fields: 'storageQuota,user(displayName,emailAddress)' } as any),
-    );
-    const q = (about.data as any)?.storageQuota || {};
-    const user = (about.data as any)?.user || {};
+    let quota: any = {};
+    let quotaAvailable = false;
+    try {
+      const about = await withDriveFallback(async (drive) =>
+        drive.about.get({ fields: 'storageQuota,user(displayName,emailAddress)' } as any),
+      );
+      quota = (about.data as any)?.storageQuota || {};
+      quotaAvailable = true;
+    } catch (e) {
+      console.warn('[drive/storage] about.get gagal:', (e as any)?.message || e);
+    }
+
+    // Fallback/hitungan nyata sampah: hitung file trashed yang terlihat akun ini.
+    let trashCount = 0;
+    let trashSize = 0;
+    try {
+      const listed = await withDriveFallback(async (drive) =>
+        drive.files.list({
+          q: 'trashed = true',
+          fields: 'files(id,size)',
+          spaces: 'drive',
+          pageSize: 1000,
+          supportsAllDrives: true,
+          includeItemsFromAllDrives: true,
+        } as any),
+      );
+      const files = (listed.data.files || []) as any[];
+      trashCount = files.length;
+      for (const f of files) trashSize += Number(f?.size || 0);
+    } catch (e) {
+      console.warn('[drive/storage] list trash gagal:', (e as any)?.message || e);
+    }
+
+    const usage = quota.usage != null ? Number(quota.usage) : null;
+    const usageInDrive = quota.usageInDrive != null ? Number(quota.usageInDrive) : null;
+    const usageInDriveTrashQuota = quota.usageInDriveTrash != null ? Number(quota.usageInDriveTrash) : null;
+
     return ok(res, {
       storage: {
-        limit: q.limit ? Number(q.limit) : null,
-        usage: q.usage ? Number(q.usage) : 0,
-        usageInDrive: q.usageInDrive ? Number(q.usageInDrive) : 0,
-        usageInDriveTrash: q.usageInDriveTrash ? Number(q.usageInDriveTrash) : 0,
+        limit: quota.limit != null ? Number(quota.limit) : null,
+        usage: Number.isFinite(Number(usage)) && usage != null ? Number(usage) : (quotaAvailable ? 0 : null),
+        usageInDrive: Number.isFinite(Number(usageInDrive)) && usageInDrive != null ? Number(usageInDrive) : (quotaAvailable ? 0 : null),
+        usageInDriveTrash: Math.max(
+          Number.isFinite(Number(usageInDriveTrashQuota)) && usageInDriveTrashQuota != null ? Number(usageInDriveTrashQuota) : 0,
+          trashSize,
+        ),
+        trashCount,
+        quotaAvailable,
       },
-      user: { displayName: user.displayName || '', emailAddress: user.emailAddress || '' },
+      user: { displayName: '', emailAddress: '' }, // jangan bocorkan email service account
     });
   } catch (e: any) {
     return bad(res, 500, e?.message || 'Gagal memuat info storage.');

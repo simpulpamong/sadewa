@@ -29,12 +29,13 @@ type DriveFile = {
 };
 
 type Breadcrumb = { id: string; name: string };
-type StorageInfo = { limit: number | null; usage: number; usageInDrive: number; usageInDriveTrash: number };
+type StorageInfo = { limit: number | null; usage: number | null; usageInDrive: number | null; usageInDriveTrash: number; trashCount?: number; quotaAvailable?: boolean };
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
-function fmtBytes(n: number) {
-  if (!Number.isFinite(n) || n <= 0) return '—';
+function fmtBytes(n: number, emptyLabel = '0 B') {
+  if (!Number.isFinite(n) || n < 0) return emptyLabel;
+  if (n === 0) return emptyLabel;
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0; let v = n;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
@@ -142,7 +143,8 @@ export default function Drive() {
     try {
       const r = await api<{ success: true; storage: StorageInfo; user: { displayName: string; emailAddress: string } }>('/api/admin/drive/storage', { headers: authHeaders(token), swr: false });
       setStorage(r.storage);
-      setAccountEmail(r.user?.emailAddress || '');
+      // Email service account sengaja tidak ditampilkan.
+      setAccountEmail('');
     } catch { /* non-blocking */ }
   }, [token]);
 
@@ -415,7 +417,7 @@ export default function Drive() {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const usagePct = storage?.limit ? Math.min(100, (storage.usage / storage.limit) * 100) : null;
+  const usagePct = (storage?.limit && storage.usage != null) ? Math.min(100, (storage.usage / storage.limit) * 100) : null;
 
   /* ---------- render ---------- */
   if (configured === false) {
@@ -442,25 +444,33 @@ export default function Drive() {
       {/* Header / stats */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Akun Drive</div>
-          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white truncate">{accountEmail || '—'}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5 truncate">Root: {rootId ? `${rootId.slice(0, 10)}…` : '—'}</div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Akses Drive</div>
+          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white truncate">Admin Sadewa</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 truncate">Folder proyek: {rootId ? 'Terhubung' : 'Belum disetel'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Penyimpanan</div>
           <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
-            {storage ? `${fmtBytes(storage.usage)}${storage.limit ? ` / ${fmtBytes(storage.limit)}` : ''}` : '—'}
+            {storage
+              ? (storage.usage != null ? `${fmtBytes(storage.usage)}${storage.limit ? ` / ${fmtBytes(storage.limit)}` : ''}` : 'Tidak tersedia')
+              : 'Memuat…'}
           </div>
-          {usagePct != null && (
+          {usagePct != null ? (
             <div className="mt-2 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div className={cn('h-full rounded-full', usagePct > 90 ? 'bg-rose-500' : usagePct > 70 ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${usagePct}%` }} />
             </div>
+          ) : (
+            <div className="text-[11px] text-slate-500 mt-1.5">{storage ? (storage.usage != null ? 'Kuota detail tidak dibatasi.' : 'Info kuota tidak disediakan akun Drive.') : 'Mendeteksi penggunaan…'}</div>
           )}
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sampah Drive</div>
-          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">{storage ? fmtBytes(storage.usageInDriveTrash) : '—'}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">File di trash akun Drive</div>
+          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
+            {storage ? fmtBytes(storage.usageInDriveTrash) : 'Memuat…'}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {storage ? `${Number(storage.trashCount || 0)} item di sampah Drive` : 'Mendeteksi sampah Drive…'}
+          </div>
         </div>
       </div>
 
@@ -774,7 +784,7 @@ export default function Drive() {
               </React.Fragment>
             ))}
           </div>
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 max-h-[320px] overflow-auto">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 max-h-[280px] overflow-auto">
             {movePicker.loading ? (
               <div className="p-6 text-center text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin inline mr-2" />Memuat folder…</div>
             ) : movePicker.folders.length === 0 ? (
@@ -837,25 +847,28 @@ export default function Drive() {
       </Modal>
 
       {/* Modal: Preview */}
-      <Modal open={!!preview} onClose={closePreview} title={preview?.file.name || 'Pratinjau'} size="xl">
+      <Modal open={!!preview} onClose={closePreview} title={preview?.file.name || 'Pratinjau'} size="lg">
         {preview && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 overflow-hidden min-h-[200px] grid place-items-center">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-950/40 overflow-hidden min-h-[140px] max-h-[52vh] grid place-items-center">
               {preview.file.mimeType.startsWith('image/') ? (
-                <img src={preview.url} alt={preview.file.name} className="max-h-[70vh] w-auto object-contain" />
+                <img src={preview.url} alt={preview.file.name} className="max-h-[52vh] max-w-full w-auto object-contain" />
               ) : preview.file.mimeType.startsWith('video/') ? (
-                <video src={preview.url} controls className="max-h-[70vh] w-full" />
+                <video src={preview.url} controls className="max-h-[52vh] w-full bg-black" />
               ) : preview.file.mimeType.startsWith('audio/') ? (
-                <div className="p-8 w-full"><audio src={preview.url} controls className="w-full" /></div>
+                <div className="p-6 w-full max-w-xl"><audio src={preview.url} controls className="w-full" /></div>
               ) : preview.file.mimeType === 'application/pdf' || preview.file.mimeType.startsWith('text/') ? (
-                <iframe src={preview.url} title={preview.file.name} className="w-full h-[70vh] bg-white" />
+                <iframe src={preview.url} title={preview.file.name} className="w-full h-[52vh] bg-white" />
               ) : (
                 <div className="p-8 text-sm text-slate-500">Pratinjau tidak tersedia untuk tipe file ini.</div>
               )}
             </div>
-            <div className="flex flex-wrap gap-2 justify-end">
-              <button type="button" onClick={() => void downloadFile(preview.file)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"><Download className="h-4 w-4" />Download</button>
-              {preview.file.webViewLink && <a href={preview.file.webViewLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-2 text-sm font-semibold text-white"><ExternalLink className="h-4 w-4" />Buka di Drive</a>}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500 truncate min-w-0 flex-1">{preview.file.isFolder ? 'Folder' : fmtBytes(preview.file.size)} • {fmtDate(preview.file.modifiedTime)}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => void downloadFile(preview.file)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"><Download className="h-4 w-4" />Download</button>
+                {preview.file.webViewLink && <a href={preview.file.webViewLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-3 py-2 text-sm font-semibold text-white"><ExternalLink className="h-4 w-4" />Buka di Drive</a>}
+              </div>
             </div>
           </div>
         )}
