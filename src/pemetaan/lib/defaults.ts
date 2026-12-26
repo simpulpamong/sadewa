@@ -184,7 +184,7 @@ export function defaultPrintConfig(headerTitle: string): PrintConfig {
       logo: null,
       yearLabel: '',
     },
-    footnote: 'Dicetak dari SADEWA (Sistem Aksi dan Evaluasi Praja Wibawa) — Satuan Polisi Pamong Praja Kabupaten Ponorogo. Peta berbasis GeoJSON wilayah & penilaian kerawanan (skor 1–5); skala/batas bersifat indikatif.',
+    footnote: 'Dicetak dari SADEWA (Sistem Aksi Digital Praja Wibawa) — Satuan Polisi Pamong Praja Kabupaten Ponorogo. Peta berbasis GeoJSON wilayah & penilaian kerawanan (skor 1–5); skala/batas bersifat indikatif.',
     signer: {
       tempat: 'Ponorogo',
       jabatan: 'Kepala Satuan Polisi Pamong Praja',

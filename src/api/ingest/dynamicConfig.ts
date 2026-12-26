@@ -3,10 +3,14 @@ import { CATEGORY_CONFIG as STATIC_SUBCONFIG, resolveCategory as resolveStatic }
 
 export interface DynamicSubcategory {
   id: string; categoryId: string; name: string; slug: string; description: string;
-  image?: string; // "1"-"10" → /assets/kategori/{n}.webp, atau path
+  image?: string; // id ikon React dari daftar kategori laporan
   icon?: string;  // nama ikon Lucide React
   order: number; active: boolean;
-  format?: { template?: string; fields?: Array<{ key:string; label:string; aliases?:string[]; required?:boolean; type?:string }>; version?: number };
+  format?: {
+    template?: string;
+    fields?: Array<{ key: string; label: string; aliases?: string[]; required?: boolean; type?: string; placeholder?: string; options?: string[] }>;
+    whatsappTemplate?: string; whatsappHeader?: string; whatsappFooter?: string; version?: number;
+  };
   config?: { driveFolder?: string; reportSheet?: string; photoSheet?: string; narrativeSheet?: string; spreadsheetId?: string; driveRootFolderId?: string };
 }
 export interface DynamicCategory {
@@ -100,7 +104,7 @@ export async function writeRekap(entry: Record<string, any>) {
     const data = stripUndefined({ ...entry, updatedAt: Date.now() });
     if (rid) {
       // id deterministik agar retry submitLaporan tidak membuat duplikat
-      const docId = rid.replace(/[\/#?%\s]+/g, '_').slice(0, 180);
+      const docId = rid.replace(/[/#?%\s]+/g, '_').slice(0, 180);
       const ref = db.collection('sadewa_reports').doc(docId);
       const existing = await ref.get();
       if (!existing.exists) data.createdAt = Date.now();

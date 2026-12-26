@@ -123,19 +123,6 @@ export function withSheetsFallback<T>(operation: (sheets: ReturnType<typeof getS
   return withGoogleAuthFallback(auth => operation(getSheets(auth)));
 }
 
-export async function verifyGoogleAccess(): Promise<void> {
-  await withGoogleAuthFallback(async auth => {
-    const result = await auth.getAccessToken();
-    const token = typeof result === 'string' ? result : result?.token;
-    if (!token) throw new Error('Google tidak memberikan access token.');
-  });
-}
-
-export function getSpreadsheetId(): string {
-  const id = process.env.GOOGLE_SHEET_ID || process.env.SPREADSHEET_ID || '';
-  if (!id) throw new Error('GOOGLE_SHEET_ID belum dikonfigurasi.');
-  return id;
-}
 
 export function getMainFolderId(): string {
   const id = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.FOLDER_UTAMA_ID || '';

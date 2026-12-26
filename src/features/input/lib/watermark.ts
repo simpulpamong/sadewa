@@ -136,7 +136,7 @@ export function autoWatermarkLogo(category?: {
   return isDamkar ? 'damkar' : 'satpol';
 }
 
-export function preloadWatermarkLogo(key?: string | null) {
+function preloadWatermarkLogo(key?: string | null) {
   if (typeof document === 'undefined') return;
   void getLogo(key);
 }
@@ -495,7 +495,7 @@ export function composeManualAddress(location: {
  * `detail alamat, kelurahan, kecamatan, Ponorogo, Jawa Timur, Indonesia`.
  * Bagian kosong dilewati agar tidak ada koma menggantung.
  */
-export function composeReportAddress(report: {
+function composeReportAddress(report: {
   detailAlamat: string;
   desaKelurahan: string;
   kecamatan: string;

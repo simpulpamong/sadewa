@@ -225,5 +225,3 @@ export function NotificationBell({
     </>
   );
 }
-
-export default NotificationBell;

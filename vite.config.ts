@@ -6,7 +6,15 @@ import path from 'path';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
-  server: { port: 5175, proxy: { '/api': 'http://localhost:3010' } },
+  server: {
+    port: 5175,
+    proxy: { '/api': 'http://localhost:3010' },
+    hmr: {
+      // HMR tetap pakai Vite default (HTTP long-poll fallback),
+      // matikan ws auto-port agar tidak konflik dengan port lain.
+      port: 5175,
+    },
+  },
   build: {
     outDir: 'dist/client',
     sourcemap: false,

@@ -138,16 +138,6 @@ export function buildDynamicText(
 /* Ekstraksi kolom dari template teks (fallback bila belum ada definisi)       */
 /* -------------------------------------------------------------------------- */
 
-export function parseIndonesianDate(value: string): Date | null {
-  if (!value) return null;
-  const normalized = value.replace(/^[A-Za-z]+,?\s*/i, '').trim().toLowerCase();
-  const long = /(\d{1,2})\s+([a-z]+)\s+(\d{4})/.exec(normalized);
-  if (long && MONTH_INDEX[long[2]] !== undefined) return new Date(Number(long[3]), MONTH_INDEX[long[2]], Number(long[1]));
-  const short = /(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(value);
-  if (short) return new Date(Number(short[3]), Number(short[2]) - 1, Number(short[1]));
-  return null;
-}
-
 function normalizeRaw(text: string): string {
   return String(text || '')
     .replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00A0/g, ' ').replace(/\r\n?/g, '\n')
@@ -160,9 +150,6 @@ function stripMarkup(text: string): string {
     .replace(/(^|[^\p{L}\p{N}])_([^\p{L}\p{N}]|$)/gu, '$1 $2')
     .replace(/(^|[^\p{L}\p{N}])_/gu, '$1 ')
     .replace(/_([^\p{L}\p{N}]|$)/gu, ' $1');
-}
-export function cleanDynamicText(text: string): string {
-  return stripMarkup(normalizeRaw(text)).replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 function tidy(line: string, keepDot = false): string {
   let v = line.replace(/\s+/g, ' ').replace(/^[\s.:;,\-–—]+/, '').replace(/[\s;,]+$/, '');
@@ -211,6 +198,7 @@ export function extractFieldsFromTemplate(template: string): DynamicFormatField[
 function markLabels(raw: string, fields: DynamicFormatField[]): string {
   let t = normalizeRaw(raw)
     .replace(/[ \t]*\b(GPS|KOORDINAT)\b(?=[ \t]*[:：]?[ \t]*[-+]?\d)/gi, '\n$1')
+    // eslint-disable-next-line no-control-regex -- strips stray control marker from copied WA text
     .replace(/(\bWIB\b)[ \t]*\n[ \t]*(?=[*\u0001A-Z])/gi, '$1 ');
   const defs = fields.map((f) => ({ key: f.key, patterns: Array.from(new Set([f.label, ...(f.aliases || [])])).filter(Boolean).map(aliasPattern) }))
     .filter((d) => d.patterns.length).sort((a, b) => (b.patterns[0]?.length || 0) - (a.patterns[0]?.length || 0));
@@ -241,25 +229,3 @@ function normalizeTime(value: string): string {
   return single(value);
 }
 
-export interface DynamicParseResult {
-  values: Record<string, string>;
-  missing: Array<{ key: string; label: string }>;
-  derivedFields?: DynamicFormatField[];
-}
-
-export function parseDynamic(rawText: string, format: DynamicFormatConfig): DynamicParseResult {
-  let fields = Array.isArray(format?.fields) ? format.fields.filter((f) => f && f.key && f.label) : [];
-  let derived: DynamicFormatField[] | undefined;
-  if (!fields.length && format?.template) { derived = extractFieldsFromTemplate(format.template); fields = derived; }
-  const sec = splitSections(rawText, fields);
-
-  const values: Record<string, string> = {};
-  for (const f of fields) {
-    const raw = sec[f.key] ?? '';
-    if (f.type === 'multiline') { const ls = linesOf(String(raw), true); values[f.key] = ls.length ? ls.join('\n') : ''; }
-    else if (f.type === 'time') values[f.key] = normalizeTime(raw);
-    else values[f.key] = single(raw, false);
-  }
-  const missing = fields.filter((f) => f.required).filter((f) => !String(values[f.key] || '').trim()).map((f) => ({ key: f.key, label: f.label || f.key }));
-  return { values, missing, derivedFields: derived };
-}

@@ -182,6 +182,7 @@ function expandFieldAliases(f: DynamicFormatField, allFields?: DynamicFormatFiel
 function markLabels(raw: string, fields: DynamicFormatField[]): string {
   let t = normalizeRaw(raw)
     .replace(/[ \t]*\b(GPS|KOORDINAT)\b(?=[ \t]*[:：]?[ \t]*[-+]?\d)/gi, '\n$1')
+    // eslint-disable-next-line no-control-regex -- strips stray control marker from copied WA text
     .replace(/(\bWIB\b)[ \t]*\n[ \t]*(?=[*\u0001])/gi, '$1 ')
     .replace(/([^\n])[ \t]{2,}(?=(PERSONIL(?:\s+YANG\s+TERLIBAT)?|JUMLAH\s+UNIT\s+KENDARA(?:AN|KAN)|JUMLAH\s+ARMADA|RINCIAN\s+KEGIATAN|YANG\s+MELAPORKAN|JUMLAH\s+PENGHUNI|PEMBERI\s+INFORMASI)\b)/gi, '$1\n');
   // neutralize common composite section headers not defined as fields BEFORE label matching
@@ -297,7 +298,7 @@ function normalizeTime(value: string): string {
   return single(value);
 }
 function parseGps(value: string): { latitude: string; longitude: string } {
-  let raw = String(value || '').replace(/[°º⁰]/g, ' ').replace(/\s+/g, ' ').trim();
+  const raw = String(value || '').replace(/[°º⁰]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!raw) return { latitude: '', longitude: '' };
   const norm = (s: string) => s.replace(',', '.').replace(/^\+/, '');
   const valid = (latS: string, lngS: string) => {
@@ -504,7 +505,7 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
   let tanggal = g(['tanggal','date','tgl','tgl_pelaksanaan','hari_tanggal','hariTanggal','tanggal_pelaksanaan','hari_dan_tanggal','hari_tanggal_pelaksanaan','hari_dan_tanggal_pelaksanaan'], [k=>/tanggal|tgl/i.test(k) && !/jam|waktu/i.test(k)]);
   // split combined "Hari, Tanggal" or "HARI DAN TANGGAL" / value that contains day name
   const splitHariTanggal = (v: string) => {
-    const hm = /^(Minggu|Senin|Selasa|Rabu|Kamis|Jum'?at|Jumat|Sabtu)\s*[,/\-]?\s*(.+)$/i.exec(String(v || '').trim());
+    const hm = /^(Minggu|Senin|Selasa|Rabu|Kamis|Jum'?at|Jumat|Sabtu)\s*[-,/]?\s*(.+)$/i.exec(String(v || '').trim());
     if (hm) return { h: hm[1].replace(/jum'?at/i,'Jumat'), t: hm[2].trim() };
     return null;
   };
@@ -513,7 +514,7 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
   // key-value fallback from raw text (tolerant): "- Hari : kamis", "Tgl : 05 November 2026"
   if (!hari) { const m = /\b(?:Hari)\s*[:：]\s*([A-Za-zÀ-ÿ'’]+(?:\s*,[^\n]*)?)/i.exec(plain); if (m) { const sp = splitHariTanggal(m[1]); hari = sp?.h || m[1].replace(/,.*$/,'').trim(); if (sp?.t && !tanggal) tanggal = sp.t; } }
   if (!tanggal) { const m = /\b(?:Tgl|Tanggal)\s*[:：]\s*([^\n]+)/i.exec(plain); if (m) { const v = m[1].trim(); const sp = splitHariTanggal(v); tanggal = sp?.t || v; if (sp?.h && !hari) hari = sp.h; } }
-  if (!tanggal) { const m = /(\d{1,2}\s+[A-Za-zÀ-ÿ\.]+\s+\d{4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/.exec(plain); if (m) tanggal = m[1]; }
+  if (!tanggal) { const m = /(\d{1,2}\s+[A-Za-zÀ-ÿ.]+\s+\d{4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/.exec(plain); if (m) tanggal = m[1]; }
   // clean "PELAKSANAAN ..." prefix contamination
   if (tanggal) tanggal = tanggal.replace(/^(pelaksanaannya?|pelaksanaan)\s*[:：,.-]?\s*/i, '').replace(/\s+/g,' ').trim();
   if (hari) { const dn = DAY_NAMES.find(d => d.toLowerCase() === hari.toLowerCase().replace(/'/g,"'")) || DAY_NAMES.find(d => hari.toLowerCase().startsWith(d.toLowerCase().slice(0,3))); if (dn) hari = dn; }
@@ -574,7 +575,7 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
     }
     return out;
   };
-  let lokasiClean = cleanLokasi(lokasiVal);
+  const lokasiClean = cleanLokasi(lokasiVal);
 
   const pelapor = g(['pelapor','pemberi_informasi','pemohon','nama_pelapor','yang_melapor','pelapor_pemohon'], [k=>/pemberi.?informasi|pelapor.?pemohon|^pemohon$/i.test(k) || (/pelapor/i.test(k) && !/yang.?melapor/i.test(k))]);
   const melaporkanBlock = gb(['yang_melaporkan','melaporkan','nama_danru','namaDanru','petugas_pelapor'], [k=>/yang.?melapor|melaporkan/i.test(k)]);
@@ -699,7 +700,7 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
       if (!candidate) candidate = fillFromText(f);
       // if still polluted with lots of non-time text, try to extract time/range portion
       if (candidate && candidate.length > 40) {
-        const tr = candidate.match(/(\d{1,2}[.:]\d{2}\s*(?:WIB|wib)?\s*(?:[-–—/s\.d\.]+\s*)?\d{1,2}[.:]\d{2}\s*(?:WIB|wib)?)/i);
+        const tr = candidate.match(/(\d{1,2}[.:]\d{2}\s*(?:WIB|wib)?\s*(?:[-–—/s.d.]+\s*)?\d{1,2}[.:]\d{2}\s*(?:WIB|wib)?)/i);
         if (tr) candidate = tr[1].replace(/\s+/g,' ').trim();
       }
     }
@@ -759,7 +760,7 @@ export function parseDynamic(rawText: string, format: DynamicFormatConfig, clien
   const fWaktuKembali = waktuKembali || fv(s=>s.has('kembali'),'time') || gt2(['waktu_kembali','kembali','tiba_kembali','tiba_kembali_di_mako','kembali_ke_mako','jam_kembali'], [k=>/kembali|mako/i.test(k)]);
 
   const fLokasiVal = lokasiVal || fv(s=>s.has('lokasi') && !(s.has('hari') && s.has('tanggal')),'block') || gb2(['lokasi','alamat','location','lokasi_kejadian','tempat','tempat_kejadian'], [k=>/^(lokasi|alamat|tempat)/i.test(k) && !/tiba/i.test(k)]);
-  let fLokasiClean = cleanLokasi(fLokasiVal || lokasiVal);
+  const fLokasiClean = cleanLokasi(fLokasiVal || lokasiVal);
 
   const fObjek = objekVal || fv(s=>s.has('objek') || s.has('jenis') && !s.has('armada'),'single') || g2(['objek','jenis_kejadian','jenis_laporan','kategori_kejadian','header','jenis_kegiatan'], [k=>/^objek$/i.test(k) || /jenis.?kejadian|jenis.?laporan|objek.?odnk|jenis.?kegiatan/i.test(k)]);
   const fPelapor = pelapor || fv(s=>s.has('pelapor'),'single') || g2(['pelapor','pemberi_informasi','pemohon','nama_pelapor','yang_melapor','pelapor_pemohon'], [k=>/pemberi.?informasi|pelapor.?pemohon|^pemohon$/i.test(k) || (/pelapor/i.test(k) && !/yang.?melapor/i.test(k))]);

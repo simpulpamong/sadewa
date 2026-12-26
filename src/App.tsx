@@ -4,7 +4,6 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { DialogProvider } from './components/ui';
 import Login from './pages/Login';
 import Layout from './components/Layout';
-import { PageSkeleton } from './components/PageSkeleton';
 
 const Beranda = lazy(() => import('./pages/Beranda'));
 const InputLaporan = lazy(() => import('./pages/InputLaporan'));

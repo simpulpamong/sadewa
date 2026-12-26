@@ -171,7 +171,7 @@ function extractDayDate(source: string): { hari: string; tanggal: string } {
 }
 
 function normalizeTime(value: string): string {
-  let s = String(value || '')
+  const s = String(value || '')
     .replace(/wib|wita|wit/gi, ' ')
     .replace(/[.:,]{2,}/g, '.')
     .replace(/([.:,])\s+([.:,])/g, '$1') // "10. .45" -> "10.45"
@@ -187,7 +187,7 @@ function normalizeTime(value: string): string {
 }
 
 function parseGps(value: string): { latitude: string; longitude: string } {
-  let raw = String(value || '').replace(/[°º⁰]/g, ' ').replace(/\s+/g, ' ').trim();
+  const raw = String(value || '').replace(/[°º⁰]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!raw) return { latitude: '', longitude: '' };
 
   const isValid = (latS: string, lngS: string) => isValidCoord(latS, lngS);
@@ -337,7 +337,7 @@ export function parseReport(rawText: string): ParsedReport {
       return !/^[-+]?\d{1,3}(?:[.,]\s*\d+)?\s*([NSns])?\s*[,;\s/]+\s*[-+]?\d{1,3}(?:[.,]\s*\d+)?\s*([EWew])?\s*$/i.test(n);
     })
     .join(' ')
-    .replace(/[-+]?\d{1,3}[.,]\s*\d+\s*[NSns]?\s*[,;\/\s]+\s*[-+]?\d{1,3}[.,]\s*\d+\s*[EWew]?/gi, ' ')
+    .replace(/[-+]?\d{1,3}[.,]\s*\d+\s*[NSns]?\s*[,;/\s]+\s*[-+]?\d{1,3}[.,]\s*\d+\s*[EWew]?/gi, ' ')
     .replace(/\s{2,}/g, ' ')
     .replace(/^(alamat|lokasi)\s*[:.-]\s*/i, '')
     .trim();

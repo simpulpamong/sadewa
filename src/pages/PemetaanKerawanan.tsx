@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Dropdown, DateRangePicker } from '@/components/ui';
 import { AppProvider as PemetaanProvider } from '@/pemetaan/lib/store';
+import { ToastViewport } from '@/pemetaan/components/ui/ToastViewport';
 import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory } from '@/types';
 
@@ -362,6 +363,7 @@ export default function PemetaanKerawanan() {
   return (
     <PemetaanProvider token={token}>
       <PemetaanContent />
+      <ToastViewport />
     </PemetaanProvider>
   );
 }

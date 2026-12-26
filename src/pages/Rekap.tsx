@@ -766,7 +766,7 @@ export default function Rekap() {
                   return (
                     <tr key={it.id} className={cn('align-top transition-colors', checked ? 'bg-blue-50/60 dark:bg-blue-900/10' : 'hover:bg-blue-50/30 dark:hover:bg-slate-800/20', idx % 2 === 1 && !checked ? 'bg-slate-50/40 dark:bg-slate-900/10' : '')}>
                       <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-center">
-                        <input type="checkbox" checked={checked} onChange={() => setSelRows(s => { const n = new Set(s); n.has(it.id) ? n.delete(it.id) : n.add(it.id); return n; })}
+                        <input type="checkbox" checked={checked} onChange={() => setSelRows(s => { const n = new Set(s); if (n.has(it.id)) n.delete(it.id); else n.add(it.id); return n; })}
                           className="rounded border-slate-300 text-blue-600 focus:ring-blue-500/30" />
                       </td>
                       <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-400 tabular-nums">{idx + 1}</td>

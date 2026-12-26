@@ -1,6 +1,3 @@
-export type PaperSize = 'A4' | 'F4' | 'A3' | 'A2' | 'A1' | 'A0' | 'custom';
-export type Orientation = 'portrait' | 'landscape';
-
 export interface KopSettings {
   instansi1: string;
   instansi2: string;
@@ -28,10 +25,10 @@ export interface PrintSettings {
   footer: string;
 }
 
-export const DEFAULT_KOP: KopSettings = {
+const DEFAULT_KOP: KopSettings = {
   instansi1: 'SATUAN POLISI PAMONG PRAJA',
   instansi2: 'KABUPATEN PONOROGO',
-  sub: 'SADEWA — Sistem Aksi dan Evaluasi Praja Wibawa',
+  sub: 'SADEWA — Sistem Aksi Digital Praja Wibawa',
   alamat: 'Jl. Aloon-Aloon Utara No.1, Ponorogo',
   telepon: '',
   email: '',

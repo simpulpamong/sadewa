@@ -344,7 +344,7 @@ export default function Pengaturan() {
           {isSuper ? <button type="button" onClick={() => navigate('/pengguna')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><Shield className="h-3.5 w-3.5" />Kelola Pengguna &amp; Role</button> : null}
         </div>
         <div className="grid lg:grid-cols-2 gap-5">          <Card>
-            <CardHead title="Tentang Sistem" desc="SADEWA — Sistem Aksi dan Evaluasi Praja Wibawa." />
+            <CardHead title="Tentang Sistem" desc="SADEWA — Sistem Aksi Digital Praja Wibawa." />
             <div className="p-5">
               <div className="flex items-center gap-4 mb-4">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 border border-blue-500/30 flex items-center justify-center shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="w-8 h-8 object-contain" /></div>

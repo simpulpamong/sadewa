@@ -131,7 +131,7 @@ export function ImageLightbox({ open, images, index, onClose, onIndex }: Lightbo
           const dx = e.changedTouches[0].clientX - touchRef.current.x;
           const dy = Math.abs(e.changedTouches[0].clientY - touchRef.current.y);
           touchRef.current = null;
-          if (Math.abs(dx) > 48 && dy < 80) { dx < 0 ? next() : prev(); }
+          if (Math.abs(dx) > 48 && dy < 80) { if (dx < 0) next(); else prev(); }
         }}
       >
         {/* Navigasi kiri */}
@@ -232,5 +232,3 @@ export function ImageLightbox({ open, images, index, onClose, onIndex }: Lightbo
     document.body,
   );
 }
-
-export default ImageLightbox;

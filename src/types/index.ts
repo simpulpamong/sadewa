@@ -43,6 +43,20 @@ export interface ReportCategory {
   updatedAt?: number;
 }
 
+export type FormatFieldType =
+  | 'text'
+  | 'number'
+  | 'date'
+  | 'time'
+  | 'datetime'
+  | 'multiline'
+  | 'location'
+  | 'photo'
+  | 'file'
+  | 'select'
+  | 'radio'
+  | 'checklist';
+
 export interface FormatField {
   key: string;
   label: string;
@@ -50,19 +64,28 @@ export interface FormatField {
   aliases: string[];
   required?: boolean;
   /** Input control used in the structured report form. */
-  type?: 'text' | 'time' | 'date' | 'number' | 'multiline' | 'location' | 'photo' | 'file';
+  type?: FormatFieldType;
   placeholder?: string;
+  /** Daftar pilihan untuk tipe `select`, `radio`, dan `checklist`. */
   options?: string[];
+  /** Teks bantuan singkat di bawah kontrol (seperti description Google Form). */
+  helper?: string;
 }
 
 export interface FormatConfig {
-  /** Template text shown/copied to users */
+  /** Template teks laporan (dokumen rujukan parser). */
   template: string;
   /** Ordered field definitions used by dynamic parser */
   fields: FormatField[];
   /** Section/stop labels */
   stopLabels?: string[];
-  /** Optional WhatsApp wrapper text; supports {fieldKey} placeholders. */
+  /**
+   * Template pesan WhatsApp per format. Token `{key}` diisi dari nilai kolom
+   * yang diisi petugas, plus token meta (`{reportId}`, `{jumlahFoto}`,
+   * `{folderUrl}`, `{tanggalSubmit}`).
+   */
+  whatsappTemplate?: string;
+  /** Wrapper lawas; tetap dipakai bila `whatsappTemplate` kosong. */
   whatsappHeader?: string;
   whatsappFooter?: string;
   version?: number;
@@ -74,7 +97,7 @@ export interface ReportSubcategory {
   name: string;
   slug: string;
   description: string;
-  /** Foto subkategori: "1"-"10" (→ /assets/kategori/{n}.webp) atau path/nama file. */
+  /** Ikon subkategori (React icon id dari daftar KATEGORI, mis. `kebakaran`). */
   image?: string;
   order: number;
   active: boolean;
@@ -82,19 +105,4 @@ export interface ReportSubcategory {
   config: SheetDriveConfig;
   createdAt?: number;
   updatedAt?: number;
-}
-
-export interface RekapRow {
-  id: string;
-  categoryId: string;
-  subcategoryId: string;
-  reportId?: string;
-  waktuSubmit?: string;
-  tanggal?: string;
-  lokasi?: string;
-  pelapor?: string;
-  status?: string;
-  folderDrive?: string;
-  jumlahFoto?: number;
-  raw?: Record<string, unknown>;
 }

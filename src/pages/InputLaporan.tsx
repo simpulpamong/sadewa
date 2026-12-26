@@ -345,7 +345,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     }
     skipDraftSave.current = true;
     setFieldValues(next);
-  }, [subId, fields, embedded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [subId, fields, embedded]);  
 
   /* ----- Persist progres form per subkategori ----- */
   useEffect(() => {

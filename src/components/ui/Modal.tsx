@@ -146,5 +146,3 @@ export function Modal({
 
   return typeof document === 'undefined' ? node : createPortal(node, document.body);
 }
-
-export default Modal;

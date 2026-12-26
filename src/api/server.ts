@@ -380,7 +380,7 @@ async function createApp(): Promise<express.Express> {
     return '';
   }
   const DEFAULT_PRINT = {
-    kop: { instansi1: 'SATUAN POLISI PAMONG PRAJA', instansi2: 'KABUPATEN PONOROGO', sub: 'SADEWA — Sistem Aksi dan Evaluasi Praja Wibawa', alamat: '', telepon: '', email: '', website: '', showLogo: true, logoLeftUrl: '', logoRightUrl: '' },
+    kop: { instansi1: 'SATUAN POLISI PAMONG PRAJA', instansi2: 'KABUPATEN PONOROGO', sub: 'SADEWA — Sistem Aksi Digital Praja Wibawa', alamat: '', telepon: '', email: '', website: '', showLogo: true, logoLeftUrl: '', logoRightUrl: '' },
     tandaTangan: {
       beritaAcara: { kiriJabatan: 'Pelapor / Petugas', kiriNama: '', kananKota: 'Ponorogo', kananJabatan: 'Mengetahui / Petugas Admin', kananNama: '' },
       rekap: { kiriJabatan: '', kiriNama: '', kananKota: 'Ponorogo', kananJabatan: 'Petugas Admin', kananNama: '' },

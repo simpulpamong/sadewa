@@ -1,23 +1,48 @@
+/**
+ * Komponen jam WIB real-time — identik dengan JADHUMAN.
+ * Menampilkan: Hari, Tanggal | Jam WIB (update per detik).
+ * Hanya tampil di layar xl ke atas agar topbar tidak penuh di mobile.
+ */
 import React, { useEffect, useState } from 'react';
-import { cn } from '@/lib/cn';
 
-export function JamWib({ className }: { className?: string }) {
-  const [now, setNow] = useState(() => new Date());
+function formatJam(d: Date): string {
+  return d.toLocaleTimeString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function formatTanggal(d: Date): string {
+  return d.toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Jakarta',
+  });
+}
+
+export function JamWib() {
+  const [now, setNow] = useState(new Date());
+
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
   }, []);
-  const time = now.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-  const date = now.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', day: '2-digit', month: 'short' });
+
   return (
-    <div className={cn('hidden sm:flex items-center gap-2.5 h-9 bg-white dark:bg-slate-800/70 backdrop-blur-md px-3.5 rounded-full border border-slate-200/80 dark:border-slate-700/60 shadow-sm', className)} title="Waktu Indonesia Barat">
-      <span className="relative flex h-2 w-2 shrink-0">
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+    <div className="hidden xl:inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-canvas)] px-3 text-xs whitespace-nowrap text-[var(--app-muted-fg)] shadow-sm transition-colors">
+      <span className="font-medium">{formatTanggal(now)}</span>
+      <span aria-hidden="true" className="h-3.5 w-px bg-[var(--app-border)]" />
+      <span
+        className="text-[0.9375rem] font-bold tabular-nums text-[var(--app-fg)]"
+        aria-label={`Jam ${formatJam(now)} WIB`}
+      >
+        {formatJam(now)}
       </span>
-      <span className="text-xs font-mono font-semibold tracking-tight text-slate-700 dark:text-slate-100 tabular-nums">{time}</span>
-      <span className="text-[10px] font-bold text-slate-400 uppercase">WIB</span>
-      <span className="hidden md:inline text-[10px] text-slate-500 border-l border-slate-200 dark:border-slate-700 pl-2.5">{date}</span>
+      <span className="-ml-1 text-[10px] font-bold uppercase text-[var(--app-muted-fg)]">WIB</span>
     </div>
   );
 }

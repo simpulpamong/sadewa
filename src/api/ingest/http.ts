@@ -1,13 +1,10 @@
 import type { Request, Response } from 'express';
 
-export const MAX_BODY_BYTES = 8 * 1024 * 1024;
-
-export type ApiFail = { success: false; message: string; code?: string };
 export function ok<T extends object>(res: Response, data: T, status = 200) {
   return res.status(status).json({ success: true, ...data });
 }
-export function fail(res: Response, message: string, status = 400, code?: string) {
-  return res.status(status).json({ success: false, message, code } as ApiFail);
+function fail(res: Response, message: string, status = 400, code?: string) {
+  return res.status(status).json({ success: false, message, code });
 }
 
 export class ApiError extends Error {
@@ -25,8 +22,17 @@ export function toError(res: Response, error: unknown) {
 }
 
 export function str(value: unknown, max = 500): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+  if (typeof value !== 'string') return '';
+  // Sanitasi sederhana: hapus tag HTML & karakter kontrol, potong panjang
+  return value
+    .replace(/<[^>]*>/g, '') // strip HTML tags (XSS)
+    // eslint-disable-next-line no-control-regex -- intentionally strips dangerous control chars
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .trim()
+    .slice(0, max);
 }
+
+
 
 /** Rate limit sederhana per instance (parsial pada serverless). */
 const _rl = new Map<string, { n: number; reset: number }>();

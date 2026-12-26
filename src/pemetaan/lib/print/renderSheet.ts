@@ -537,7 +537,7 @@ function drawLegend(ctx: CanvasRenderingContext2D, layout: PrintLayout, job: She
     cursorY += 6;
     ctx.font = `600 9px ${SANS}`;
     ctx.fillStyle = '#334155';
-    let label = job.category.name.toUpperCase();
+    const label = job.category.name.toUpperCase();
     const sized = fitFont(ctx, label, w - 20, '600', 9);
     ctx.font = `600 ${sized}px ${SANS}`;
     ctx.fillText(label, x + 10, cursorY);

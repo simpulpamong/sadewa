@@ -1,72 +1,86 @@
-import { useCallback, useEffect, useState } from 'react';
+/**
+ * Hook PWA install prompt — mendeteksi apakah aplikasi bisa dipasang,
+ * menyembunyikan card setelah terpasang, dan menangani iOS Safari (manual).
+ */
+import { useEffect, useState } from 'react';
 
-interface InstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+interface BeforeInstallPromptEvent extends Event {
+  readonly platforms: string[];
+  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+  prompt(): Promise<void>;
 }
 
-const K_INSTALLED = 'sadewa-admin-pwa-installed';
-let savedPrompt: InstallPromptEvent | null = null;
-const listeners = new Set<() => void>();
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    savedPrompt = event as InstallPromptEvent;
-    listeners.forEach((fn) => fn());
-  });
+export interface InstallPromptState {
+  /** Apakah card install harus ditampilkan. */
+  show: boolean;
+  /** Dapat menampilkan dialog install browser (non-iOS). */
+  canPrompt: boolean;
+  /** Sedang dalam proses install. */
+  installing: boolean;
+  /** iOS/iPadOS (instruksi manual Share → Add to Home Screen). */
+  isiOS: boolean;
+  /** Jalankan dialog install. */
+  install: () => Promise<void>;
 }
 
-function isStandalone(): boolean {
+function isInStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+    (window.navigator as any).standalone === true ||
+    document.referrer.startsWith('android-app://')
   );
 }
-function readKey(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function writeKey(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch { /* ignore */ }
+
+function detectIOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) && !(window as any).MSStream;
 }
 
-export function useInstallPrompt() {
-  const [canPrompt, setCanPrompt] = useState(savedPrompt !== null);
-  const [installed, setInstalled] = useState(() => isStandalone() || readKey(K_INSTALLED) === '1');
+export function useInstallPrompt(): InstallPromptState {
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState(isInStandaloneMode);
   const [installing, setInstalling] = useState(false);
+  const isiOS = detectIOS();
 
   useEffect(() => {
-    const sync = () => {
-      setCanPrompt(savedPrompt !== null);
-      if (isStandalone()) { setInstalled(true); writeKey(K_INSTALLED, '1'); }
-    };
-    listeners.add(sync);
-    const onInstalled = () => {
-      savedPrompt = null; setCanPrompt(false); setInstalled(true); writeKey(K_INSTALLED, '1');
-    };
-    window.addEventListener('appinstalled', onInstalled);
-    const mq = window.matchMedia?.('(display-mode: standalone)');
-    const onMq = () => { if (mq?.matches) onInstalled(); };
-    mq?.addEventListener?.('change', onMq);
-    const t = setTimeout(sync, 1200);
-    return () => { listeners.delete(sync); window.removeEventListener('appinstalled', onInstalled); mq?.removeEventListener?.('change', onMq); clearTimeout(t); };
-  }, []);
+    if (installed) return;
 
-  const install = useCallback(async (): Promise<boolean> => {
-    const ev = savedPrompt;
-    if (!ev || installing) return false;
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const onAppInstalled = () => {
+      setInstalled(true);
+      setDeferredPrompt(null);
+    };
+
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, [installed]);
+
+  const install = async () => {
+    if (!deferredPrompt) return;
     setInstalling(true);
     try {
-      await ev.prompt();
-      const choice = await ev.userChoice;
-      if (choice.outcome === 'accepted') { setInstalled(true); writeKey(K_INSTALLED, '1'); }
-      savedPrompt = null; setCanPrompt(false);
-      return choice.outcome === 'accepted';
-    } finally { setInstalling(false); }
-  }, [installing]);
+      await deferredPrompt.prompt();
+      const result = await deferredPrompt.userChoice;
+      if (result.outcome === 'accepted') {
+        setInstalled(true);
+        setDeferredPrompt(null);
+      }
+    } finally {
+      setInstalling(false);
+    }
+  };
 
-  const isiOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent) && !isStandalone();
-  const show = !installed && (canPrompt || isiOS);
-  return { installed, canPrompt, isiOS, installing, install, show };
+  const canPrompt = !!deferredPrompt;
+  const show = !installed && (canPrompt || (isiOS && !isInStandaloneMode()));
+
+  return { show, canPrompt, installing, isiOS, install };
 }

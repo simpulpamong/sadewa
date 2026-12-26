@@ -319,7 +319,7 @@ function DistrictOverlay({ features }: { features: RegionFeature[] }) {
     return () => {
       layer.remove();
     };
-  }, [key, features, map]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, features, map]);  
 
   return null;
 }
@@ -386,7 +386,7 @@ function DistrictLabels({ features }: { features: RegionFeature[] }) {
     return () => {
       group.remove();
     };
-  }, [key, features, map]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, features, map]);  
 
   return null;
 }

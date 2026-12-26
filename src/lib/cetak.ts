@@ -13,7 +13,7 @@ function val(v: any, dash = '-') { const s = v == null ? '' : String(v).trim(); 
 function nowId() { return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }); }
 function todayLong() { return new Date().toLocaleDateString('id-ID', { timeZone:'Asia/Jakarta', day:'numeric', month:'long', year:'numeric' }); }
 
-export function buildPrintDocument(title: string, bodyHtml: string, opt: PrintOptions = {}) {
+function buildPrintDocument(title: string, bodyHtml: string, opt: PrintOptions = {}) {
   const paper = opt.paper || 'A4';
   const orient = opt.orientation || 'portrait';
   const size = paper === 'F4' ? (orient === 'landscape' ? '330mm 215mm' : '215mm 330mm') : (orient === 'landscape' ? 'A4 landscape' : 'A4 portrait');
@@ -121,10 +121,6 @@ export function buildBeritaAcara(it: AnyItem, meta: { catName?: string; subName?
   return { title, html: buildPrintDocument(title, body, { orientation: 'portrait', ...opt }), orientation: (opt.orientation || 'portrait') as Orientation };
 }
 
-export function printBeritaAcara(it: AnyItem, meta: { catName?: string; subName?: string }, settings?: any) {
-  const doc = buildBeritaAcara(it, meta, settings);
-  printDocumentHtml(doc.html);
-}
 
 export function buildRekap(items: AnyItem[], meta: { catName?: string; subName?: string; start?: string; end?: string; scope?: string }, settings?: any, opt: PrintOptions = {}) {
   const ps = mergePrintSettings(settings ?? DEFAULT_PRINT_SETTINGS);
@@ -170,10 +166,6 @@ export function printDocumentHtml(html: string) {
   setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 350);
 }
 
-export function printRekap(items: AnyItem[], meta: { catName?: string; subName?: string; start?: string; end?: string; scope?: string }, settings?: any) {
-  const doc = buildRekap(items, meta, settings);
-  printDocumentHtml(doc.html);
-}
 
 export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) => { catName?: string; subName?: string }, settings?: any, opt: PrintOptions = {}) {
   const ps = mergePrintSettings(settings ?? DEFAULT_PRINT_SETTINGS);
