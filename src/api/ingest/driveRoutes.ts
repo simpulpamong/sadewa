@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { Readable } from 'stream';
-import { getMainFolderId, withDriveFallback } from './googleAuth';
+import { google } from 'googleapis';
+import { getMainFolderId, getOAuthClient, withDriveFallback } from './googleAuth';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // keep under global 4mb JSON body limit after base64 overhead
@@ -404,16 +405,40 @@ export async function handleDriveStorage(_req: Request, res: Response) {
   try {
     let quota: any = {};
     let quotaAvailable = false;
-    try {
-      const about = await withDriveFallback(async (drive) =>
-        drive.about.get({
-          fields: 'storageQuota(limit,usage,usageInDrive,usageInDriveTrash)',
-        } as any),
-      );
-      quota = (about.data as any)?.storageQuota || {};
-      quotaAvailable = true;
-    } catch (e) {
-      console.warn('[drive/storage] about.get gagal:', (e as any)?.message || e);
+
+    const readQuota = async (drive: any) => {
+      const about = await drive.about.get({
+        fields: 'storageQuota(limit,usage,usageInDrive,usageInDriveTrash)',
+      } as any);
+      return (about.data as any)?.storageQuota || {};
+    };
+    const hasMeaningfulQuota = (q: any) => {
+      const limit = Number(q?.limit);
+      const usage = Number(q?.usage);
+      return (Number.isFinite(limit) && limit > 0) || (Number.isFinite(usage) && usage > 0);
+    };
+
+    // Kuota Drive milik akun Google pemilik (OAuth) — service account sering mengembalikan 0/tanpa limit.
+    const oauth = getOAuthClient();
+    if (oauth) {
+      try {
+        quota = await readQuota(google.drive({ version: 'v3', auth: oauth as any }));
+        quotaAvailable = true;
+      } catch (e) {
+        console.warn('[drive/storage] quota OAuth gagal:', (e as any)?.message || e);
+      }
+    }
+
+    if (!quotaAvailable || !hasMeaningfulQuota(quota)) {
+      try {
+        const saQuota = await withDriveFallback(async (drive) => readQuota(drive));
+        if (!quotaAvailable || hasMeaningfulQuota(saQuota)) {
+          quota = saQuota;
+          quotaAvailable = true;
+        }
+      } catch (e) {
+        console.warn('[drive/storage] quota fallback gagal:', (e as any)?.message || e);
+      }
     }
 
     // Hitung item sampah (paging agar akurat).

@@ -468,7 +468,9 @@ export default function Drive() {
           </div>
           <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
             {storage
-              ? (storage.usage != null ? `${fmtBytes(storage.usage)}${storage.limit ? ` / ${fmtBytes(storage.limit)}` : ' (tanpa batas kuota)'}` : 'Tidak tersedia')
+              ? (storage.usage != null
+                  ? (storage.limit ? `${fmtBytes(storage.usage)} / ${fmtBytes(storage.limit)}` : `${fmtBytes(storage.usage)} terpakai`)
+                  : 'Tidak tersedia')
               : 'Memuat…'}
           </div>
           {usagePct != null ? (
@@ -476,7 +478,13 @@ export default function Drive() {
               <div className={cn('h-full rounded-full', usagePct > 90 ? 'bg-rose-500' : usagePct > 70 ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${usagePct}%` }} />
             </div>
           ) : (
-            <div className="text-[11px] text-slate-500 mt-1.5">{storage ? (storage.usage != null ? 'Kuota total tidak dibatasi / tidak terdeteksi.' : 'Info kuota tidak disediakan akun Drive.') : 'Mendeteksi penggunaan…'}</div>
+            <div className="text-[11px] text-slate-500 mt-1.5">
+              {storage
+                ? (storage.usage != null
+                    ? (storage.limit ? 'Kuota terdeteksi.' : 'Kuota total tidak terdeteksi dari akun ini.')
+                    : 'Kuota tidak tersedia (pastikan OAuth akun pemilik Drive aktif).')
+                : 'Mendeteksi penggunaan…'}
+            </div>
           )}
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
