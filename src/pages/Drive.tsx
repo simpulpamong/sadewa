@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
-import { Modal, useDialog } from '@/components/ui';
+import { Modal, ImageLightbox, useDialog, type LightboxImage } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 type DriveFile = {
@@ -118,6 +118,7 @@ export default function Drive() {
   const [detail, setDetail] = useState<DriveFile | null>(null);
   const [preview, setPreview] = useState<{ file: DriveFile; url: string } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<{ name: string; pct: number } | null>(null);
 
@@ -217,6 +218,20 @@ export default function Drive() {
       setDetail(file);
       return;
     }
+
+    // Foto: pakai ImageLightbox yang sama dengan halaman lain (Sampah/Rekap).
+    if (file.mimeType.startsWith('image/')) {
+      const imageItems = items.filter((it) => !it.isFolder && it.mimeType.startsWith('image/'));
+      const gallery: LightboxImage[] = imageItems.map((it) => ({
+        src: `/api/admin/drive/preview/${encodeURIComponent(it.id)}?token=${encodeURIComponent(token || '')}`,
+        name: it.name,
+        link: it.webViewLink || undefined,
+      }));
+      const idx = imageItems.findIndex((it) => it.id === file.id);
+      setLb({ open: true, images: gallery.length ? gallery : [{ src: `/api/admin/drive/preview/${encodeURIComponent(file.id)}?token=${encodeURIComponent(token || '')}`, name: file.name, link: file.webViewLink || undefined }], index: Math.max(0, idx) });
+      return;
+    }
+
     setPreviewLoading(true); setErr('');
     try {
       const url = await fetchBlobUrl(`/api/admin/drive/preview/${encodeURIComponent(file.id)}`, token || '');
@@ -877,7 +892,15 @@ export default function Drive() {
         )}
       </Modal>
 
-      {/* Modal: Preview */}
+      <ImageLightbox
+        open={lb.open}
+        images={lb.images}
+        index={lb.index}
+        onClose={() => setLb(s => ({ ...s, open: false }))}
+        onIndex={(i) => setLb(s => ({ ...s, index: i }))}
+      />
+
+      {/* Modal: Preview (non-foto) */}
       <Modal open={!!preview} onClose={closePreview} title={preview?.file.name || 'Pratinjau'} size="lg">
         {preview && (
           <div className="space-y-3">
