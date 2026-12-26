@@ -189,6 +189,53 @@ async function bestEffortDriveDelete(fileIds: string[], folderId?: string) {
   }
 }
 
+function getSpreadsheetId(): string {
+  return String(process.env.GOOGLE_SHEET_ID || process.env.SPREADSHEET_ID || '').trim();
+}
+
+async function bestEffortDeleteSheetRowsByReportId(reportId: string) {
+  const spreadsheetId = getSpreadsheetId();
+  const target = String(reportId || '').trim();
+  if (!spreadsheetId || !target) return { ok: true, skipped: true };
+  try {
+    let deleted = 0;
+    await withSheetsFallback(async (sheets) => {
+      const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: 'sheets(properties(sheetId,title))' } as any);
+      const tabs = (meta.data.sheets || []).map((s: any) => ({ sheetId: Number(s?.properties?.sheetId), title: String(s?.properties?.title || '') })).filter((t: any) => Number.isFinite(t.sheetId) && t.title);
+      for (const tab of tabs) {
+        // Read header row to locate ID Laporan column.
+        const headerRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'${tab.title.replace(/'/g, "''")}'!1:1` } as any).catch(() => null);
+        const headers = Array.isArray(headerRes?.data?.values?.[0]) ? headerRes!.data!.values![0].map((v: any) => String(v || '').trim().toLowerCase()) : [];
+        const idCol = headers.findIndex((h: string) => h === 'id laporan' || h === 'id' || h === 'report id');
+        if (idCol < 0) continue;
+        const colLetter = (n: number) => { let s = ''; let x = n + 1; while (x > 0) { const m = (x - 1) % 26; s = String.fromCharCode(65 + m) + s; x = Math.floor((x - 1) / 26); } return s; };
+        const col = colLetter(idCol);
+        const valuesRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'${tab.title.replace(/'/g, "''")}'!${col}2:${col}` } as any).catch(() => null);
+        const values = Array.isArray(valuesRes?.data?.values) ? valuesRes!.data!.values! : [];
+        const rowIndexes: number[] = [];
+        for (let i = 0; i < values.length; i++) {
+          const cell = String((values[i] as any)?.[0] ?? '').trim();
+          if (cell === target) rowIndexes.push(i + 2); // 1-based row number, data starts at 2
+        }
+        if (!rowIndexes.length) continue;
+        // Delete from bottom to top to keep row numbers stable.
+        rowIndexes.sort((a, b) => b - a);
+        const requests = rowIndexes.map((rowNumber) => ({
+          deleteDimension: {
+            range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber },
+          },
+        }));
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } } as any);
+        deleted += rowIndexes.length;
+      }
+    });
+    return { ok: true, deleted };
+  } catch (e: any) {
+    console.warn('[sheet-delete] gagal hapus baris laporan:', target, e?.message || e);
+    return { ok: false, message: e?.message || 'Gagal menghapus baris sheet' };
+  }
+}
+
 function slugify(s: string) {
   return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `item-${Date.now()}`;
 }
@@ -736,7 +783,9 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const ts = Number.isFinite(deletedAt) ? deletedAt : Number(data.updatedAt || data.createdAt || 0);
       if (!Number.isFinite(ts) || ts > cutoff) continue;
       const fileIds = Array.isArray(data.photos) ? data.photos.map((p: any) => p.fileId).filter(Boolean) : [];
+      const reportIds = Array.from(new Set([String(data.idLaporan || ''), String(data.reportId || ''), String(d.id || '')].map(v => v.trim()).filter(Boolean)));
       await bestEffortDriveDelete(fileIds, data.folderId || '').catch(() => {});
+      for (const rid of reportIds) await bestEffortDeleteSheetRowsByReportId(rid).catch(() => {});
       await d.ref.delete().catch(() => {});
     }
   }
@@ -830,9 +879,14 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
       const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
       const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
+      const reportIds = Array.from(new Set([String(doc.idLaporan || ''), String(doc.reportId || ''), String(req.params.id || '')].map(v => v.trim()).filter(Boolean)));
       const drive = await bestEffortDriveDelete(fileIds, doc.folderId || '');
+      const sheetResults = [];
+      for (const rid of reportIds) sheetResults.push(await bestEffortDeleteSheetRowsByReportId(rid));
       await ref.delete();
-      res.json({ success: true, drive });
+      const sheetDeleted = sheetResults.reduce((n, r: any) => n + (Number(r?.deleted) || 0), 0);
+      const sheetOk = sheetResults.length === 0 || sheetResults.every((r: any) => r?.ok !== false);
+      res.json({ success: true, drive, sheet: { ok: sheetOk, deleted: sheetDeleted } });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
