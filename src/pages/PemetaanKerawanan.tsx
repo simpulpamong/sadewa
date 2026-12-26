@@ -339,7 +339,11 @@ function PemetaanContent() {
             </div>
           </div>
           {!isSuper && userScopes.length > 0 && (
-            <p className="mt-2 text-xs text-amber-500">Scope: {userScopes.map(id => cats.find(c => c.id === id)?.name || id).join(', ')}</p>
+            <div className="mt-2">
+              <span className="inline-flex items-center rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+                Admin {userScopes.map(id => cats.find(c => c.id === id)?.name || id).filter(Boolean).join(', ')}
+              </span>
+            </div>
           )}
           {err && (
             <div className="mt-2 flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">

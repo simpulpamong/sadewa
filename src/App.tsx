@@ -89,7 +89,7 @@ function RoutesInner() {
         <Route path="pemetaan" element={<PemetaanKerawanan />} />
         <Route path="kategori" element={<KategoriFolder />} />
         <Route path="kategori/:tab" element={<KategoriFolder />} />
-        <Route path="format" element={<Guard superOnly><FormatParser /></Guard>} />
+        <Route path="format" element={<FormatParser />} />
         <Route path="drive" element={<Drive />} />
         <Route path="sampah" element={<Sampah />} />
         <Route path="panduan" element={<Panduan />} />

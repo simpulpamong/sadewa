@@ -38,7 +38,7 @@ export function getNavItems(isSuper: boolean): NavItem[] {
       show: true,
       children: [
         { to: '/kategori', label: 'Kategori & Folder' },
-        { to: '/format', label: 'Format & Parser', show: isSuper },
+        { to: '/format', label: 'Format & Parser' },
       ],
     },
     { to: '/drive', label: 'Drive Sadewa', icon: HardDrive, show: true },

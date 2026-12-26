@@ -179,10 +179,11 @@ export default function Sampah() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-bold text-slate-800 dark:text-white">Sampah</h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {scopeNote || 'Laporan yang dihapus sementara. Item akan dihapus permanen otomatis setelah 7 hari.'}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-800 dark:text-white">Sampah</h2>
+            {scopeNote && <span className="inline-flex items-center rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300">{scopeNote}</span>}
+          </div>
+          <p className="mt-0.5 text-sm text-slate-500">Laporan yang dihapus sementara. Item akan dihapus permanen otomatis setelah 7 hari.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void load()} aria-label="Muat ulang" title="Muat ulang"

@@ -244,7 +244,13 @@ export default function PetaLaporan() {
         </div>
       </div>
 
-      {!isSuper ? <p className="text-xs text-amber-500 shrink-0">Scope: {(user?.categoryScopes || []).map((id) => cats.find((c) => c.id === id)?.name || id).join(', ') || '-'}</p> : null}
+      {!isSuper ? (
+        <div className="shrink-0">
+          <span className="inline-flex items-center rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+            Admin {(user?.categoryScopes || []).map((id) => cats.find((c) => c.id === id)?.name || id).filter(Boolean).join(', ') || '—'}
+          </span>
+        </div>
+      ) : null}
       {err ? <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-400 shrink-0">{err}</div> : null}
 
       {/* Peta */}

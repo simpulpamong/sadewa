@@ -103,6 +103,7 @@ export default function Drive() {
 
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [rootId, setRootId] = useState('');
+  const [rootLabel, setRootLabel] = useState('Root');
   const [currentId, setCurrentId] = useState('');
   const [breadcrumb, setBreadcrumb] = useState<Breadcrumb[]>([]);
   const [items, setItems] = useState<DriveFile[]>([]);
@@ -137,9 +138,11 @@ export default function Drive() {
 
   const loadConfig = useCallback(async () => {
     try {
-      const r = await api<{ success: true; configured: boolean; rootId: string; root: any }>('/api/admin/drive/config', { headers: authHeaders(token), swr: false });
+      const r = await api<{ success: true; configured: boolean; rootId: string; root: any; scoped?: boolean; scopeLabel?: string }>('/api/admin/drive/config', { headers: authHeaders(token), swr: false });
       setConfigured(Boolean(r.configured));
       setRootId(r.rootId || '');
+      const label = (r as any).scopeLabel || r.root?.name || 'Root';
+      setRootLabel(label);
       setCurrentId((prev) => prev || r.rootId || '');
     } catch (e: any) {
       setConfigured(false);
@@ -501,8 +504,8 @@ export default function Drive() {
             <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto custom-scrollbar pb-0.5">
               <button type="button" onClick={() => { setShowTrash(false); setQ(''); setQDraft(''); if (rootId) setCurrentId(rootId); }}
                 className={cn('inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition shrink-0', !showTrash && currentId === rootId ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800')}
-                title="Root Sadewa">
-                <Home className="h-3.5 w-3.5" /> Root
+                title={rootLabel}>
+                <Home className="h-3.5 w-3.5" /> {rootLabel}
               </button>
               {!showTrash && breadcrumb.map((b, idx) => {
                 const isLast = idx === breadcrumb.length - 1;

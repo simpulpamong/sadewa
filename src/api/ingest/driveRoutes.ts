@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { Readable } from 'stream';
 import { google } from 'googleapis';
 import { getMainFolderId, getOAuthClient, withDriveFallback } from './googleAuth';
+import { getFirestore } from './firebase';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // keep under global 4mb JSON body limit after base64 overhead
@@ -50,20 +51,60 @@ async function getFileMeta(fileId: string, fields = LIST_FIELDS.replace('nextPag
   });
 }
 
-export async function handleDriveConfig(_req: Request, res: Response) {
+async function resolveDriveScope(req: any): Promise<{ rootId: string; scoped: boolean; label?: string }> {
+  const globalRoot = (() => { try { return getMainFolderId(); } catch { return ''; } })();
+  const session = req?.session;
+  if (!session || session.role === 'superadmin') return { rootId: globalRoot, scoped: false };
+  const scopes: string[] = Array.isArray(session.categoryScopes) ? session.categoryScopes.filter(Boolean) : [];
+  if (scopes.length !== 1) return { rootId: globalRoot, scoped: false };
   try {
-    let rootId = '';
-    try { rootId = getMainFolderId(); } catch { rootId = ''; }
+    const db = getFirestore();
+    const snap = await db.collection('report_categories').doc(String(scopes[0])).get();
+    if (!snap.exists) return { rootId: globalRoot, scoped: false };
+    const cat = snap.data() as any;
+    const driveRootFolderId = str(cat?.config?.driveRootFolderId, 200);
+    const name = str(cat?.name, 120);
+    if (driveRootFolderId) return { rootId: driveRootFolderId, scoped: true, label: name || 'Folder Kategori' };
+    return { rootId: globalRoot, scoped: false, label: name };
+  } catch {
+    return { rootId: globalRoot, scoped: false };
+  }
+}
+
+async function assertWithinRoot(fileId: string, rootId: string): Promise<boolean> {
+  if (!rootId) return true;
+  let current = fileId;
+  const seen = new Set<string>();
+  for (let i = 0; i < 20 && current; i++) {
+    if (current === rootId) return true;
+    if (seen.has(current)) break;
+    seen.add(current);
+    try {
+      const meta = await getFileMeta(current, 'id,parents');
+      const parent = Array.isArray(meta.parents) ? String(meta.parents[0] || '') : '';
+      if (!parent) return false;
+      current = parent;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function handleDriveConfig(req: Request, res: Response) {
+  try {
+    const scope = await resolveDriveScope(req as any);
+    const rootId = scope.rootId || '';
     const configured = Boolean(rootId);
     let root: any = null;
     if (configured) {
       try {
         root = toFile(await getFileMeta(rootId, 'id,name,mimeType,parents,webViewLink,iconLink,modifiedTime,createdTime'));
       } catch {
-        root = { id: rootId, name: 'Folder Root', isFolder: true };
+        root = { id: rootId, name: scope.label || 'Folder Drive', isFolder: true };
       }
     }
-    return ok(res, { configured, rootId, root });
+    return ok(res, { configured, rootId, root, scoped: scope.scoped, scopeLabel: scope.label || '' });
   } catch (e: any) {
     return bad(res, 500, e?.message || 'Gagal memuat konfigurasi Drive.');
   }
@@ -71,13 +112,21 @@ export async function handleDriveConfig(_req: Request, res: Response) {
 
 export async function handleDriveList(req: Request, res: Response) {
   try {
+    const scope = await resolveDriveScope(req as any);
     const rawParent = str(req.query.parentId, 200);
     const q = str(req.query.q, 200);
     const pageToken = str(req.query.pageToken, 500);
     const trashed = String(req.query.trashed || '') === '1';
     const onlyFolders = String(req.query.onlyFolders || '') === '1';
     const global = String(req.query.global || '') === '1'; // search across all (within root context best-effort)
-    const parentId = rawParent || ((trashed && global) ? '' : getMainFolderId());
+    const fallbackRoot = scope.rootId || getMainFolderId();
+    const parentId = rawParent || ((trashed && global) ? '' : fallbackRoot);
+
+    if (scope.scoped && scope.rootId && !trashed) {
+      const target = parentId || scope.rootId;
+      const allowed = target === scope.rootId || await assertWithinRoot(target, scope.rootId);
+      if (!allowed) return bad(res, 403, 'Akses folder di luar scope kategori.');
+    }
 
     const parts: string[] = [];
     if (trashed) {
@@ -121,7 +170,7 @@ export async function handleDriveList(req: Request, res: Response) {
     // breadcrumb
     let breadcrumb: Array<{ id: string; name: string }> = [];
     if (!trashed) {
-      const rootId = (() => { try { return getMainFolderId(); } catch { return ''; } })();
+      const rootId = scope.rootId || (() => { try { return getMainFolderId(); } catch { return ''; } })();
       breadcrumb = await buildBreadcrumb(parentId, rootId);
     }
 
@@ -169,6 +218,8 @@ async function buildBreadcrumb(folderId: string, rootId: string): Promise<Array<
 export async function handleDriveGet(req: Request, res: Response) {
   try {
     const id = str(req.params.id, 200);
+    const scope = await resolveDriveScope(req as any);
+    if (scope.scoped && scope.rootId) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
     if (!id) return bad(res, 400, 'ID file tidak valid.');
     const meta = await getFileMeta(id, 'id,name,mimeType,size,createdTime,modifiedTime,parents,webViewLink,webContentLink,iconLink,thumbnailLink,trashed,owners(displayName,emailAddress),lastModifyingUser(displayName,emailAddress),md5Checksum,description');
     return ok(res, { file: toFile(meta) });
@@ -180,6 +231,8 @@ export async function handleDriveGet(req: Request, res: Response) {
 export async function handleDriveDownload(req: Request, res: Response) {
   try {
     const id = str(req.params.id, 200);
+    const scope = await resolveDriveScope(req as any);
+    if (scope.scoped && scope.rootId) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
     if (!id) return bad(res, 400, 'ID file tidak valid.');
     const meta = await getFileMeta(id, 'id,name,mimeType,size,trashed');
     if (!meta?.id) return bad(res, 404, 'File tidak ditemukan.');
@@ -220,6 +273,8 @@ function pipeStream(stream: any, res: Response) {
 export async function handleDrivePreview(req: Request, res: Response) {
   try {
     const id = str(req.params.id, 200);
+    const scope = await resolveDriveScope(req as any);
+    if (scope.scoped && scope.rootId) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
     if (!id) return bad(res, 400, 'ID file tidak valid.');
     const meta = await getFileMeta(id, 'id,name,mimeType,size');
     if (!meta?.id) return bad(res, 404, 'File tidak ditemukan.');
@@ -250,7 +305,12 @@ export async function handleDrivePreview(req: Request, res: Response) {
 
 export async function handleDriveCreateFolder(req: Request, res: Response) {
   try {
-    const parentId = str(req.body?.parentId, 200) || getMainFolderId();
+    const scope = await resolveDriveScope(req as any);
+    const parentId = str(req.body?.parentId, 200) || scope.rootId || getMainFolderId();
+    if (scope.scoped && scope.rootId) {
+      const allowed = parentId === scope.rootId || await assertWithinRoot(parentId, scope.rootId);
+      if (!allowed) return bad(res, 403, 'Akses folder di luar scope kategori.');
+    }
     const name = safeName(str(req.body?.name, 200));
     if (!name) return bad(res, 400, 'Nama folder wajib diisi.');
     const folder = await withDriveFallback(async (drive) =>
@@ -269,6 +329,8 @@ export async function handleDriveCreateFolder(req: Request, res: Response) {
 export async function handleDriveRename(req: Request, res: Response) {
   try {
     const id = str(req.params.id, 200);
+    const scope = await resolveDriveScope(req as any);
+    if (scope.scoped && scope.rootId) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
     const name = safeName(str(req.body?.name, 200));
     if (!id || !name) return bad(res, 400, 'ID dan nama baru wajib diisi.');
     const r = await withDriveFallback(async (drive) =>
@@ -287,9 +349,15 @@ export async function handleDriveRename(req: Request, res: Response) {
 
 export async function handleDriveMove(req: Request, res: Response) {
   try {
+    const scope = await resolveDriveScope(req as any);
     const id = str(req.params.id, 200);
     const newParentId = str(req.body?.parentId, 200);
     if (!id || !newParentId) return bad(res, 400, 'ID file dan folder tujuan wajib diisi.');
+    if (scope.scoped && scope.rootId) {
+      const allowedDest = newParentId === scope.rootId || await assertWithinRoot(newParentId, scope.rootId);
+      const allowedItem = await assertWithinRoot(id, scope.rootId);
+      if (!allowedDest || !allowedItem) return bad(res, 403, 'Akses folder di luar scope kategori.');
+    }
     const meta = await getFileMeta(id, 'id,parents,name,mimeType');
     const prevParents = Array.isArray(meta.parents) ? meta.parents.join(',') : '';
     const r = await withDriveFallback(async (drive) =>
@@ -309,8 +377,12 @@ export async function handleDriveMove(req: Request, res: Response) {
 
 export async function handleDriveTrash(req: Request, res: Response) {
   try {
+    const scope = await resolveDriveScope(req as any);
     const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean) : [];
     if (!ids.length) return bad(res, 400, 'Tidak ada file yang dipilih.');
+    if (scope.scoped && scope.rootId) {
+      for (const id of ids) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
+    }
     let okCount = 0; let fail = 0;
     await withDriveFallback(async (drive) => {
       for (const id of ids) {
@@ -328,8 +400,12 @@ export async function handleDriveTrash(req: Request, res: Response) {
 
 export async function handleDriveRestore(req: Request, res: Response) {
   try {
+    const scope = await resolveDriveScope(req as any);
     const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean) : [];
     if (!ids.length) return bad(res, 400, 'Tidak ada file yang dipilih.');
+    if (scope.scoped && scope.rootId) {
+      for (const id of ids) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
+    }
     let okCount = 0; let fail = 0;
     await withDriveFallback(async (drive) => {
       for (const id of ids) {
@@ -347,8 +423,12 @@ export async function handleDriveRestore(req: Request, res: Response) {
 
 export async function handleDriveDeletePermanent(req: Request, res: Response) {
   try {
+    const scope = await resolveDriveScope(req as any);
     const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean) : [];
     if (!ids.length) return bad(res, 400, 'Tidak ada file yang dipilih.');
+    if (scope.scoped && scope.rootId) {
+      for (const id of ids) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
+    }
     let okCount = 0; let fail = 0;
     await withDriveFallback(async (drive) => {
       for (const id of ids) {
@@ -377,7 +457,12 @@ function parseDataUrl(dataUrl: string): { mime: string; buffer: Buffer } | null 
 
 export async function handleDriveUpload(req: Request, res: Response) {
   try {
-    const parentId = str(req.body?.parentId, 200) || getMainFolderId();
+    const scope = await resolveDriveScope(req as any);
+    const parentId = str(req.body?.parentId, 200) || scope.rootId || getMainFolderId();
+    if (scope.scoped && scope.rootId) {
+      const allowed = parentId === scope.rootId || await assertWithinRoot(parentId, scope.rootId);
+      if (!allowed) return bad(res, 403, 'Akses folder di luar scope kategori.');
+    }
     const name = safeName(str(req.body?.name, 200)) || `upload-${Date.now()}`;
     const dataUrl = str(req.body?.dataUrl, 6_000_000);
     if (!dataUrl) return bad(res, 400, 'Data file wajib diisi.');

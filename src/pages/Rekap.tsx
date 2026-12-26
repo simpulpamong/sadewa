@@ -643,7 +643,7 @@ export default function Rekap() {
 
       {/* Header aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {scopeNote ? <p className="text-xs text-amber-500">{scopeNote}</p> : null}
+        {scopeNote ? <span className="inline-flex items-center rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">{scopeNote}</span> : <span />}
         <div className="flex items-center gap-2 flex-wrap ml-auto">
           <button onClick={() => navigate('/input')} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition">
             <Plus className="w-4 h-4" />Buat Laporan

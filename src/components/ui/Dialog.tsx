@@ -76,7 +76,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
   const toneBtn = (tone?: DialogTone) => {
     switch (tone) {
       case 'danger': return 'bg-rose-600 hover:bg-rose-500';
-      case 'warning': return 'bg-amber-600 hover:bg-amber-500';
+      case 'warning': return 'bg-blue-600 hover:bg-blue-500';
       case 'success': return 'bg-emerald-600 hover:bg-emerald-500';
       default: return 'bg-blue-600 hover:bg-blue-500';
     }

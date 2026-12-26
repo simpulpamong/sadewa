@@ -720,11 +720,33 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       res.json({ success: true, id: ref.id });
     } catch (e: any) { console.warn('[subcategories:create]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menyimpan subkategori.' }); }
   });
-  app.put('/api/admin/subcategories/:id', auth, superOnly, async (req, res) => {
+  app.put('/api/admin/subcategories/:id', auth, async (req: any, res) => {
     try {
+      const db = getDb();
+      const id = String(req.params.id || '').trim();
+      const ref = db.collection('report_subcategories').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ success: false, message: 'Subkategori tidak ditemukan.' });
+      const existing = snap.data() as any;
+      const categoryId = String(existing?.categoryId || '');
+
+      if (req.session?.role !== 'superadmin') {
+        if (!canAccessCategory(req, categoryId)) {
+          return res.status(403).json({ success: false, message: 'Akses ditolak untuk subkategori ini.' });
+        }
+        // Admin scope: hanya boleh ubah format/template.
+        const body = req.body || {};
+        const allowed: any = { updatedAt: FieldValue.serverTimestamp() };
+        if (Object.prototype.hasOwnProperty.call(body, 'format')) allowed.format = safeFormat(body?.format);
+        if (Object.prototype.hasOwnProperty.call(body, 'config')) allowed.config = safeConfig(body?.config);
+        if (Object.keys(allowed).length <= 1) return res.status(400).json({ success: false, message: 'Tidak ada perubahan format yang valid.' });
+        await ref.set(allowed, { merge: true });
+        return res.json({ success: true });
+      }
+
       const body = req.body || {};
       const p = subPayload(body, false); delete p.categoryId; // jangan pindah kategori via edit biasa
-      const db = getDb(); await db.collection('report_subcategories').doc(String(req.params.id)).set(p, { merge: true });
+      await ref.set(p, { merge: true });
       res.json({ success: true });
     } catch (e: any) { console.warn('[subcategories:update]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menyimpan subkategori.' }); }
   });

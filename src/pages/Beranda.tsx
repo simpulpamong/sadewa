@@ -150,6 +150,8 @@ export default function Beranda() {
   const hour = new Date().getHours();
   const greeting = hour < 4 ? 'Selamat malam' : hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 18 ? 'Selamat sore' : 'Selamat malam';
   const displayName = (user as any)?.displayName || user?.username || 'Admin';
+  const scopeNames = (user?.categoryScopes || []).map((id: string) => (data?.categories || []).find((c: any) => c.id === id)?.name || id).filter(Boolean);
+  const accessLabel = isSuper ? 'Superadmin' : (scopeNames.length ? `Admin ${scopeNames.join(', ')}` : 'Admin');
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -160,9 +162,15 @@ export default function Beranda() {
           <h2 className="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-slate-800 dark:text-white">
             {greeting}, {displayName}
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <p className="text-sm text-slate-500">
+              {new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            </p>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+              <ShieldCheck className="h-3 w-3" />
+              {accessLabel}
+            </span>
+          </div>
         </div>
         <button type="button" onClick={load} aria-label="Muat ulang" title="Muat ulang"
           className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-sm transition">
