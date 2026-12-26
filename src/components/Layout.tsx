@@ -14,8 +14,20 @@ function useDark() {
     () => document.documentElement.classList.contains('dark') || localStorage.getItem('sa_theme') !== 'light',
   );
   useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('theme');
+    if (requested === 'light' || requested === 'dark') setDark(requested === 'dark');
+    const onTheme = (event: MessageEvent) => {
+      if (event.data?.type !== 'SADEWA_THEME_CHANGE') return;
+      if (event.data.theme === 'light' || event.data.theme === 'dark') setDark(event.data.theme === 'dark');
+    };
+    window.addEventListener('message', onTheme);
+    return () => window.removeEventListener('message', onTheme);
+  }, []);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
     localStorage.setItem('sa_theme', dark ? 'dark' : 'light');
+    try { window.parent?.postMessage({ type: 'SADEWA_THEME_CHANGE', theme: dark ? 'dark' : 'light' }, '*'); } catch {}
   }, [dark]);
   return { dark, toggle: () => setDark((d) => !d) };
 }
