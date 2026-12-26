@@ -600,7 +600,14 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     if (!ready.length) return dialog.toast('Draft minimal memuat satu foto.', 'warning');
     setBusy(true); setProgress('Menyimpan draft…');
     try {
-      const cr = await api<any>('/api/admin/drafts', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'create', scope: 'sadewa', teks: text, label: sub?.name || cat?.name || 'Draft' }) });
+      const dynamicValues = Object.fromEntries(fields.map((f) => {
+        const v = fieldValues[f.key];
+        const raw = Array.isArray(v) ? JSON.stringify(v) : String(v ?? '');
+        return [f.key, raw];
+      }).filter(([,v]) => String(v || '').trim() && v !== '[]'));
+      const locField = fields.find(x => x.type === 'location' || /lokasi|alamat|tempat/i.test(`${x.key} ${x.label}`));
+      const draftLoc = locField ? String(formatFieldValue(locField, fieldValues[locField.key]) || '') : (fallbackAddress || '');
+      const cr = await api<any>('/api/admin/drafts', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'create', scope: 'sadewa', teks: text, label: sub?.name || cat?.name || 'Draft', kategori: sub?.name || cat?.name || '', dynamicValues, lat: manualGps?.lat ?? null, lng: manualGps?.lng ?? null, alamat: draftLoc || '' }) });
       const draftId = String(cr?.draftId || '');
       if (!draftId) throw new Error(cr?.message || 'Gagal membuat draft.');
       setActiveDraftId(draftId);
@@ -628,13 +635,48 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     setBusy(true); setProgress('Memuat draft…');
     try {
       const r = await api<any>('/api/admin/drafts', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'load', draftId }) });
-      if (r?.teks) {
-        const restored: Record<string, FieldValue> = {};
-        for (const field of fields) {
-          const m = new RegExp(`\\*?${field.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\*?\\s*:\\s*([^\\n]+)`, 'i').exec(String(r.teks));
-          if (m && field.type !== 'checklist') restored[field.key] = m[1].trim();
+      const restored: Record<string, FieldValue> = {};
+      const sourceValues = (r?.dynamicValues && typeof r.dynamicValues === 'object') ? r.dynamicValues as Record<string, unknown> : null;
+      const text = String(r?.teks || '');
+      for (const field of fields) {
+        const aliases = [field.key, field.label, ...(field.aliases || [])].filter(Boolean);
+        let raw: unknown = undefined;
+        if (sourceValues) {
+          for (const alias of aliases) {
+            if (Object.prototype.hasOwnProperty.call(sourceValues, alias) && String((sourceValues as any)[alias] ?? '').trim()) { raw = (sourceValues as any)[alias]; break; }
+            const hit = Object.keys(sourceValues).find((k) => normKey(k) === normKey(alias) && String((sourceValues as any)[k] ?? '').trim());
+            if (hit) { raw = (sourceValues as any)[hit]; break; }
+          }
         }
-        if (Object.keys(restored).length) setFieldValues(p => ({ ...p, ...restored }));
+        if (raw === undefined && text) {
+          for (const alias of aliases) {
+            const label = String(alias || '').trim();
+            if (!label) continue;
+            const re = new RegExp(`\\*?${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\*?\\s*[:：]\\s*([^\\n]+)`, 'i');
+            const m = re.exec(text);
+            if (m && String(m[1] || '').trim()) { raw = m[1].trim(); break; }
+          }
+        }
+        if (raw === undefined) continue;
+        if (field.type === 'checklist') {
+          let items: string[] = [];
+          if (Array.isArray(raw)) items = raw.map((x) => String(x ?? '').trim()).filter(Boolean);
+          else {
+            const txt = String(raw ?? '').trim();
+            if (txt.startsWith('[')) {
+              try { const parsed = JSON.parse(txt); if (Array.isArray(parsed)) items = parsed.map((x) => String(x ?? '').trim()).filter(Boolean); } catch {}
+            }
+            if (!items.length && txt) items = txt.split(/\s*,\s*|\s*;\s*/).map((x) => x.trim()).filter(Boolean);
+          }
+          if (items.length) restored[field.key] = items;
+        } else {
+          const val = String(raw ?? '').trim();
+          if (val) restored[field.key] = val;
+        }
+      }
+      if (Object.keys(restored).length) setFieldValues((p) => ({ ...p, ...restored }));
+      if (typeof r?.lat === 'number' && Number.isFinite(r.lat) && typeof r?.lng === 'number' && Number.isFinite(r.lng) && !(Math.abs(r.lat) < 0.000001 && Math.abs(r.lng) < 0.000001)) {
+        setCoords({ lat: String(r.lat), lng: String(r.lng) });
       }
       const incoming = Array.isArray(r?.photos) ? r.photos : [];
       const room = Math.max(0, MAX_PHOTOS - photos.length);
