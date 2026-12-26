@@ -149,8 +149,7 @@ export function defaultWaTemplate(fields: FormatField[], subName: string): strin
     `*Hari Pelaksanaan dan Lokasi Kegiatan :*\n${kolomLines.length ? kolomLines.join('\n') : '- Hari     : \n- Tanggal  : \n- Jam      : \n- Lokasi   : '}`,
     `*Rincian Kegiatan :*\n1. ${rincianField ? `{${rincianField.key}}` : ''}`,
     `*Personil :*\n1. ${personilField ? `{${personilField.key}}` : ''}`,
-    'Kegiatan berlangsung lancar, aman, dan terkendali.',
-    'Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.\n\nYang melaporkan,\n(Nama/Jabatan Petugas)',
+    'Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.',
     'Tembusan :\n1. Dir Pol PP Kemendagri\n2. Kasatpol PP Prov Jatim',
   ];
   return bagian.join('\n\n');

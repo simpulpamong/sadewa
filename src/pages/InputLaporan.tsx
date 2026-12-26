@@ -163,15 +163,6 @@ function parseCoord(v: string): number | null {
   const n = Number(String(v || '').trim().replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }
-function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function nowHm() {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 /* -------------------------------------------------------------------------- */
 /* Komponen                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -324,9 +315,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   useEffect(() => {
     const next: Record<string, FieldValue> = {};
     for (const field of fields) {
-      if (field.type === 'date') next[field.key] = todayIso();
-      else if (field.type === 'time') next[field.key] = nowHm();
-      else if (field.type === 'datetime') next[field.key] = `${todayIso()}T${nowHm()}`;
+      if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') next[field.key] = '';
       else if (field.type === 'checklist') next[field.key] = [];
       else next[field.key] = '';
     }
@@ -472,9 +461,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
       const next: Record<string, FieldValue> = {};
       for (const field of fields) {
-        if (field.type === 'date') next[field.key] = todayIso();
-        else if (field.type === 'time') next[field.key] = nowHm();
-        else if (field.type === 'datetime') next[field.key] = `${todayIso()}T${nowHm()}`;
+        if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') next[field.key] = '';
         else if (field.type === 'checklist') next[field.key] = [];
         else next[field.key] = '';
       }
@@ -577,9 +564,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
       const next: Record<string, FieldValue> = {};
       for (const field of fields) {
-        if (field.type === 'date') next[field.key] = todayIso();
-        else if (field.type === 'time') next[field.key] = nowHm();
-        else if (field.type === 'datetime') next[field.key] = `${todayIso()}T${nowHm()}`;
+        if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') next[field.key] = '';
         else if (field.type === 'checklist') next[field.key] = [];
         else next[field.key] = '';
       }
