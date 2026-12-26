@@ -4,6 +4,23 @@ import path from 'path';
 import fs from 'fs';
 import { handleSadewaAction } from './ingest/sadewaRoutes';
 import { handleDraftsGet, handleDraftsPost } from './ingest/draftsRoutes';
+import {
+  handleDriveConfig,
+  handleDriveList,
+  handleDriveGet,
+  handleDriveDownload,
+  handleDrivePreview,
+  handleDriveCreateFolder,
+  handleDriveRename,
+  handleDriveMove,
+  handleDriveTrash,
+  handleDriveRestore,
+  handleDriveDeletePermanent,
+  handleDriveUpload,
+  handleDriveStorage,
+  handleDriveEmptyTrash,
+  handleDriveFindEmptyFolders,
+} from './ingest/driveRoutes';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
@@ -281,7 +298,7 @@ async function createApp(): Promise<express.Express> {
     }
   });
 
-  const bearerToken = (req: express.Request) => ((req.headers.authorization || '').replace(/^Bearer\s+/i, '') || (req.headers['x-session'] as string) || '').trim();
+  const bearerToken = (req: express.Request) => ((req.headers.authorization || '').replace(/^Bearer\s+/i, '') || (req.headers['x-session'] as string) || (typeof req.query?.token === 'string' ? req.query.token : '') || '').trim();
   const auth = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const token = bearerToken(req);
     if (!token) return res.status(401).json({ success: false, message: 'Sesi tidak valid / berakhir.' });
@@ -774,6 +791,23 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
   });
   app.get('/api/admin/drafts', auth, async (req: any, res) => handleDraftsGet(req as any, res as any));
   app.post('/api/admin/drafts', auth, async (req: any, res) => handleDraftsPost(req as any, res as any));
+
+  // Google Drive manager (admin) — kelola file Drive Sadewa langsung dari web admin
+  app.get('/api/admin/drive/config', auth, async (req, res) => handleDriveConfig(req as any, res as any));
+  app.get('/api/admin/drive/storage', auth, async (req, res) => handleDriveStorage(req as any, res as any));
+  app.get('/api/admin/drive/list', auth, async (req, res) => handleDriveList(req as any, res as any));
+  app.get('/api/admin/drive/empty-folders', auth, superOnly, async (req, res) => handleDriveFindEmptyFolders(req as any, res as any));
+  app.get('/api/admin/drive/file/:id', auth, async (req, res) => handleDriveGet(req as any, res as any));
+  app.get('/api/admin/drive/download/:id', auth, async (req, res) => handleDriveDownload(req as any, res as any));
+  app.get('/api/admin/drive/preview/:id', auth, async (req, res) => handleDrivePreview(req as any, res as any));
+  app.post('/api/admin/drive/folder', auth, async (req, res) => handleDriveCreateFolder(req as any, res as any));
+  app.post('/api/admin/drive/upload', auth, async (req, res) => handleDriveUpload(req as any, res as any));
+  app.patch('/api/admin/drive/:id/rename', auth, async (req, res) => handleDriveRename(req as any, res as any));
+  app.patch('/api/admin/drive/:id/move', auth, async (req, res) => handleDriveMove(req as any, res as any));
+  app.post('/api/admin/drive/trash', auth, async (req, res) => handleDriveTrash(req as any, res as any));
+  app.post('/api/admin/drive/restore', auth, async (req, res) => handleDriveRestore(req as any, res as any));
+  app.post('/api/admin/drive/delete-permanent', auth, superOnly, async (req, res) => handleDriveDeletePermanent(req as any, res as any));
+  app.post('/api/admin/drive/empty-trash', auth, superOnly, async (req, res) => handleDriveEmptyTrash(req as any, res as any));
 
   // Rekap + manajemen (edit / soft-delete ke sampah / restore / hapus permanen)
   function canAccessDoc(req: any, doc: any) { return req.session.role === 'superadmin' || (req.session.categoryScopes || []).includes(doc.categoryId); }
