@@ -10,15 +10,23 @@ import { CommandPalette, type PaletteCommand } from '@/components/layout/Command
 import { useNotifications } from '@/hooks/useNotifications';
 
 function useDark() {
-  const [dark, setDark] = useState(
-    () => document.documentElement.classList.contains('dark') || localStorage.getItem('sa_theme') !== 'light',
-  );
+  const [dark, setDark] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const requested = new URLSearchParams(window.location.search).get('theme');
+    if (requested === 'light') return false;
+    if (requested === 'dark') return true;
+    const saved = localStorage.getItem('sa_theme');
+    if (saved === 'light') return false;
+    if (saved === 'dark') return true;
+    return document.documentElement.classList.contains('dark') || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true);
+  });
+  const fromParent = React.useRef(false);
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get('theme');
-    if (requested === 'light' || requested === 'dark') setDark(requested === 'dark');
+    if (requested === 'light' || requested === 'dark') { fromParent.current = true; setDark(requested === 'dark'); }
     const onTheme = (event: MessageEvent) => {
       if (event.data?.type !== 'SADEWA_THEME_CHANGE') return;
-      if (event.data.theme === 'light' || event.data.theme === 'dark') setDark(event.data.theme === 'dark');
+      if (event.data.theme === 'light' || event.data.theme === 'dark') { fromParent.current = true; setDark(event.data.theme === 'dark'); }
     };
     window.addEventListener('message', onTheme);
     return () => window.removeEventListener('message', onTheme);
@@ -27,6 +35,7 @@ function useDark() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
     localStorage.setItem('sa_theme', dark ? 'dark' : 'light');
+    if (fromParent.current) { fromParent.current = false; return; }
     try { window.parent?.postMessage({ type: 'SADEWA_THEME_CHANGE', theme: dark ? 'dark' : 'light' }, '*'); } catch {}
   }, [dark]);
   return { dark, toggle: () => setDark((d) => !d) };
