@@ -139,11 +139,6 @@ export function autoWatermarkLogo(category?: {
   return 'satpol';
 }
 
-export function preloadWatermarkLogo(key?: string | null) {
-  if (typeof document === 'undefined') return;
-  void getLogo(key);
-}
-
 function getLogo(key?: string | null): Promise<HTMLImageElement | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
   const src = resolveWatermarkLogoSrc(key);

@@ -658,6 +658,15 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
           }
         }
         if (raw === undefined) continue;
+        const isPlaceholder = (v: string) => {
+          const t = String(v || '').trim();
+          if (!t) return true;
+          if (/\{\{?\s*[\w.-]+\s*\}?\}/.test(t)) return true;
+          if (/^\(?nama\s*\/\s*jabatan(?:\s+petugas)?\)?$/i.test(t)) return true;
+          if (/\(nama\s*\/\s*jabatan[^)]*\)/i.test(t)) return true;
+          if (/demikian laporan kami sampaikan/i.test(t)) return true;
+          return false;
+        };
         if (field.type === 'checklist') {
           let items: string[] = [];
           if (Array.isArray(raw)) items = raw.map((x) => String(x ?? '').trim()).filter(Boolean);
@@ -668,10 +677,11 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
             }
             if (!items.length && txt) items = txt.split(/\s*,\s*|\s*;\s*/).map((x) => x.trim()).filter(Boolean);
           }
+          items = items.filter((x) => !isPlaceholder(x));
           if (items.length) restored[field.key] = items;
         } else {
           const val = String(raw ?? '').trim();
-          if (val) restored[field.key] = val;
+          if (val && !isPlaceholder(val)) restored[field.key] = val;
         }
       }
       if (Object.keys(restored).length) setFieldValues((p) => ({ ...p, ...restored }));

@@ -713,6 +713,26 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       res.json({ success: true });
     } catch (e: any) { console.warn('[subcategories:update]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menyimpan subkategori.' }); }
   });
+  app.delete('/api/admin/subcategories/:id', auth, superOnly, async (req, res) => {
+    try {
+      const db = getDb();
+      const id = String(req.params.id || '').trim();
+      if (!id) return res.status(400).json({ success: false, message: 'ID subkategori tidak valid.' });
+      await db.collection('report_subcategories').doc(id).delete();
+      res.json({ success: true, message: 'Subkategori dihapus.' });
+    } catch (e: any) { console.warn('[subcategories:delete]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menghapus subkategori.' }); }
+  });
+  app.delete('/api/admin/categories/:id', auth, superOnly, async (req, res) => {
+    try {
+      const db = getDb();
+      const id = String(req.params.id || '').trim();
+      if (!id) return res.status(400).json({ success: false, message: 'ID kategori tidak valid.' });
+      const subs = await db.collection('report_subcategories').where('categoryId', '==', id).limit(1).get();
+      if (!subs.empty) return res.status(400).json({ success: false, message: 'Hapus/pindahkan dulu subkategori di dalam kategori ini.' });
+      await db.collection('report_categories').doc(id).delete();
+      res.json({ success: true, message: 'Kategori dihapus.' });
+    } catch (e: any) { console.warn('[categories:delete]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menghapus kategori.' }); }
+  });
 
   // Input laporan & draft — native (mandiri), backend setara Sadewa, dengan auth RBAC admin.
   async function resolveKategoriScope(kategori: string): Promise<{ categoryId: string; subcategoryId?: string } | null> {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Shield, Eye, EyeOff, LogIn, AlertCircle, Loader2, Lock, User, Moon, Sun, ShieldAlert } from 'lucide-react';
+import { Eye, EyeOff, LogIn, AlertCircle, Loader2, Lock, User, Moon, Sun, ShieldAlert } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useDialog } from '@/components/ui';
 import { useNavigate } from 'react-router-dom';
