@@ -409,7 +409,8 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       parentCategory: cat ? { id: cat.id, name: cat.name, slug: cat.slug } : null,
     } as any);
     const isDamkar = wmLogo === 'damkar';
-    const brand = (cat as any)?.watermarkBrand || (isDamkar ? 'DAMKAR PONOROGO' : 'SATPOL PP PONOROGO');
+    const isLinmas = wmLogo === 'linmas';
+    const brand = (cat as any)?.watermarkBrand || (isDamkar ? 'DAMKAR PONOROGO' : isLinmas ? 'LINMAS PONOROGO' : 'SATPOL PP PONOROGO');
     const categoryLabel = String((cat as any)?.parentCategory?.name || cat?.name || 'LAPORAN').trim().toUpperCase();
     const watermark = source === 'camera' ? wmCam : wmGal;
 
