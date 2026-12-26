@@ -230,7 +230,5 @@ export function Card({
   );
 }
 
-export { Alert } from './ui/Alert';
-export { Dropdown, type DropdownOption } from './ui/Dropdown';
+export { Dropdown } from './ui/Dropdown';
 export { Modal } from './ui/Modal';
-export { ScrollArea } from './ui/ScrollArea';

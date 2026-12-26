@@ -324,7 +324,6 @@ export default function Rekap() {
   const [detailItem, setDetailItem] = useState<RekapItem | null>(null);
   const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
   const [printJob, setPrintJob] = useState<{ build: (opt: PrintOptions) => PrintDoc | null; orientation: 'portrait' | 'landscape' } | null>(null);
-  const [printSet, setPrintSet] = useState<any>(DEFAULT_PRINT_SETTINGS);
   const [exporting, setExporting] = useState(false);
   const [selRows, setSelRows] = useState<Set<string>>(new Set());
   const navigate = useNavigate();
@@ -352,7 +351,7 @@ export default function Rekap() {
   const loadPrintSet = useCallback(async (fresh = false) => {
     try {
       const r = await api<any>('/api/admin/print-settings', { headers: authHeaders(token), fresh });
-      if (r?.settings) { const m = mergePrintSettings(r.settings); setPrintSet(m); return m; }
+      if (r?.settings) return mergePrintSettings(r.settings);
     } catch {}
     return mergePrintSettings(DEFAULT_PRINT_SETTINGS);
   }, [token]);

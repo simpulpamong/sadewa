@@ -1,8 +1,6 @@
 import { Readable } from 'stream';
 import { getMainFolderId, withDriveFallback } from './googleAuth';
 
-export { formatDateFolder, formatMonthFolder, mimeToExt } from './parser/whatsapp/parser';
-
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const APPS_SCRIPT_TIMEOUT_MS = 90_000;
 

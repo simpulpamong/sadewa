@@ -433,31 +433,3 @@ export function getKategoriIcon(id?: string | null): IconComponent | null {
   if (!id) return null;
   return KATEGORI.find((item) => item.id === id)?.Icon || null;
 }
-
-const CSS = `
-.kat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
-.kat-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px;
-  border: 1px solid rgba(100,116,139,.22); border-radius: 18px; background: transparent; color: inherit;
-  font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.3; text-align: center; cursor: pointer;
-  transition: transform .15s, box-shadow .15s, border-color .15s; }
-.kat-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15,23,42,.12); border-color: rgba(100,116,139,.45); }
-.kat-btn:active { transform: scale(.97); }
-.kat-btn:focus-visible { outline: 3px solid #3b82f6; outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .kat-btn { transition: none; } .kat-btn:hover, .kat-btn:active { transform: none; } }
-`;
-
-export default function KategoriLaporan({ onSelect }: { onSelect?: (id: string) => void }) {
-  return (
-    <>
-      <style>{CSS}</style>
-      <div className="kat-grid">
-        {KATEGORI.map(({ id, nama, Icon }) => (
-          <button key={id} type="button" className="kat-btn" onClick={() => onSelect?.(id)}>
-            <Icon size={72} aria-hidden="true" />
-            {nama}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}

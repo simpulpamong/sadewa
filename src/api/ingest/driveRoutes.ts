@@ -17,6 +17,7 @@ function str(v: unknown, max = 500) {
   return typeof v === 'string' ? v.trim().slice(0, max) : '';
 }
 function safeName(name: string) {
+  // eslint-disable-next-line no-control-regex
   return name.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 function escapeQ(s: string) { return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
@@ -528,14 +529,9 @@ export async function handleDriveEmptyTrash(req: Request, res: Response) {
           includeItemsFromAllDrives: true,
         } as any),
       );
-      let items = (listed.data.files || []).map((f: any) => ({ id: String(f.id || ''), parents: Array.isArray(f.parents) ? f.parents : [] })).filter((x: any) => x.id);
+      const items = (listed.data.files || []).map((f: any) => ({ id: String(f.id || ''), parents: Array.isArray(f.parents) ? f.parents : [] })).filter((x: any) => x.id);
 
-      if (scopeToRoot && rootId) {
-        // Best-effort scope: include only items whose parent is root OR (fallback) include all trashed visible to this app.
-        // Walking full ancestry for every trashed item is costly; use a simple heuristic: accept all trashed items
-        // since this admin manages the Sadewa Drive account. The UI will show a confirmation.
-        // (Keep heuristic simple & safe enough by requiring explicit call.)
-      }
+      void scopeToRoot; void rootId; // sengaja: kosongkan sampah akun Drive yang dikelola admin ini (aksi eksplisit + konfirmasi)
       ids = items.map((x: any) => x.id);
     }
 

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, ChevronRight, Download, ExternalLink, File, FileArchive, FileAudio, FileImage,
   FileSpreadsheet, FileText, FileVideo, Folder, FolderOpen, FolderPlus, HardDrive, Home,
-  Image as ImageIcon, Info, LayoutGrid, List, Loader2, MoreHorizontal, RefreshCw, Search,
+  Info, LayoutGrid, List, Loader2, RefreshCw, Search,
   Trash2, Upload, X, RotateCcw, Pencil, FolderInput, Copy, AlertTriangle, FolderSearch,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -29,7 +29,7 @@ type DriveFile = {
 };
 
 type Breadcrumb = { id: string; name: string };
-const FOLDER_MIME = 'application/vnd.google-apps.folder';
+
 
 function fmtBytes(n: number, emptyLabel = '0 B') {
   if (!Number.isFinite(n) || n < 0) return emptyLabel;
@@ -44,6 +44,18 @@ function fmtDate(s: string | null) {
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function compactCrumb(name: string, mode: 'initial' | 'mid' | 'full') {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return '—';
+  if (mode === 'full') return clean.length > 28 ? clean.slice(0, 26).trimEnd() + '…' : clean;
+  const parts = clean.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const initials = parts.map(p => p[0]).join('').toUpperCase().slice(0, 4);
+  if (mode === 'initial') return initials || clean.slice(0, 1).toUpperCase();
+  // mid: short but a bit readable
+  if (clean.length <= 14) return clean;
+  return initials.length >= 2 ? initials : clean.slice(0, 12).trimEnd() + '…';
 }
 function kindOf(mime: string, isFolder: boolean): 'folder' | 'image' | 'video' | 'audio' | 'pdf' | 'sheet' | 'doc' | 'archive' | 'other' {
   if (isFolder) return 'folder';
@@ -496,13 +508,18 @@ export default function Drive() {
                 const isLast = idx === breadcrumb.length - 1;
                 const isRoot = rootId && b.id === rootId;
                 if (isRoot && idx === 0) return null; // already shown as Root
+                const visible = breadcrumb.filter((x, i) => !(rootId && x.id === rootId && i === 0));
+                const pos = visible.findIndex((x) => x.id === b.id);
+                const total = visible.length;
+                const mode: 'initial' | 'mid' | 'full' = isLast ? 'full' : (pos <= total - 3 ? 'initial' : 'mid');
+                const label = compactCrumb(b.name, mode);
                 return (
                   <React.Fragment key={`${b.id}-${idx}`}>
                     <ChevronRight className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                     <button type="button" onClick={() => goBreadcrumb(b.id)}
-                      className={cn('rounded-lg px-2 py-1.5 text-xs font-medium truncate max-w-[180px] transition', isLast ? 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200')}
+                      className={cn('rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition max-w-[180px] sm:max-w-[220px]', isLast ? 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200')}
                       title={b.name}>
-                      {b.name}
+                      <span className="block truncate">{label}</span>
                     </button>
                   </React.Fragment>
                 );

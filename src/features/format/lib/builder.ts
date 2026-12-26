@@ -77,29 +77,6 @@ export function uniqueKey(label: string, existing: string[]): string {
   return `${base}_${n}`;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Nilai sampel default                                                        */
-/* -------------------------------------------------------------------------- */
-
-const TYPE_SAMPLE: Record<string, string> = {
-  text: '',
-  number: '0',
-  date: '',
-  time: '07:30',
-  datetime: '',
-  multiline: '',
-  select: '',
-  radio: '',
-  checklist: '',
-  location: '',
-  photo: '',
-  file: '',
-};
-
-export function sampleValueOf(field: FormatField): string {
-  if (field.options?.length) return field.options[0];
-  return TYPE_SAMPLE[field.type || 'text'] ?? '';
-}
 
 /* -------------------------------------------------------------------------- */
 /* Pabrik kolom baru                                                           */
@@ -122,14 +99,6 @@ export function createField(type: FormatFieldType, existingKeys: string[], order
 /* -------------------------------------------------------------------------- */
 /* Pembangun template                                                          */
 /* -------------------------------------------------------------------------- */
-
-/** Template teks laporan dirakit otomatis dari kolom (LABEL: nilai). */
-export function templateFromFields(fields: FormatField[], headerTitle = 'LAPORAN KEGIATAN'): string {
-  const lines = fields
-    .filter(f => f.type !== 'photo' && f.type !== 'file')
-    .map(f => `*${f.label}:* `);
-  return [headerTitle, '', ...lines].join('\n');
-}
 
 /**
  * Template WhatsApp default: surat laporan ringkas berisi token {key}.
