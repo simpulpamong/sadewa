@@ -392,6 +392,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const manualGps = useMemo<GpsPoint | null>(() => {
     const lat = parseCoord(coords.lat), lng = parseCoord(coords.lng);
     if (lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    if (Math.abs(lat) < 0.000001 && Math.abs(lng) < 0.000001) return null;
     return { lat, lng };
   }, [coords]);
 
