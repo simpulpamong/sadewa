@@ -406,7 +406,9 @@ export async function handleDriveStorage(_req: Request, res: Response) {
     let quotaAvailable = false;
     try {
       const about = await withDriveFallback(async (drive) =>
-        drive.about.get({ fields: 'storageQuota,user(displayName,emailAddress)' } as any),
+        drive.about.get({
+          fields: 'storageQuota(limit,usage,usageInDrive,usageInDriveTrash)',
+        } as any),
       );
       quota = (about.data as any)?.storageQuota || {};
       quotaAvailable = true;
@@ -414,41 +416,60 @@ export async function handleDriveStorage(_req: Request, res: Response) {
       console.warn('[drive/storage] about.get gagal:', (e as any)?.message || e);
     }
 
-    // Fallback/hitungan nyata sampah: hitung file trashed yang terlihat akun ini.
+    // Hitung item sampah (paging agar akurat).
     let trashCount = 0;
     let trashSize = 0;
+    let pageToken: string | undefined;
+    let pages = 0;
+    const maxPages = 10;
+    let trashHasMore = false;
     try {
-      const listed = await withDriveFallback(async (drive) =>
-        drive.files.list({
-          q: 'trashed = true',
-          fields: 'files(id,size)',
-          spaces: 'drive',
-          pageSize: 1000,
-          supportsAllDrives: true,
-          includeItemsFromAllDrives: true,
-        } as any),
-      );
-      const files = (listed.data.files || []) as any[];
-      trashCount = files.length;
-      for (const f of files) trashSize += Number(f?.size || 0);
+      do {
+        const trashRes: any = await withDriveFallback(async (drive) =>
+          drive.files.list({
+            q: 'trashed = true',
+            fields: 'nextPageToken,files(id,size)',
+            pageSize: 1000,
+            pageToken,
+            spaces: 'drive',
+            includeItemsFromAllDrives: true,
+            supportsAllDrives: true,
+          } as any),
+        );
+        const files = (trashRes.data?.files || []) as any[];
+        trashCount += files.length;
+        for (const f of files) trashSize += Number(f?.size || 0);
+        pageToken = trashRes.data?.nextPageToken || undefined;
+        pages += 1;
+        if (pageToken && pages >= maxPages) { trashHasMore = true; break; }
+      } while (pageToken);
     } catch (e) {
       console.warn('[drive/storage] list trash gagal:', (e as any)?.message || e);
     }
 
-    const usage = quota.usage != null ? Number(quota.usage) : null;
-    const usageInDrive = quota.usageInDrive != null ? Number(quota.usageInDrive) : null;
-    const usageInDriveTrashQuota = quota.usageInDriveTrash != null ? Number(quota.usageInDriveTrash) : null;
+    const usageRaw = quota.usage != null ? Number(quota.usage) : null;
+    const limitRaw = quota.limit != null ? Number(quota.limit) : null;
+    const usageInDriveRaw = quota.usageInDrive != null ? Number(quota.usageInDrive) : null;
+    const usageInDriveTrashRaw = quota.usageInDriveTrash != null ? Number(quota.usageInDriveTrash) : null;
+
+    const usage = Number.isFinite(usageRaw as number) && usageRaw != null ? Number(usageRaw) : (quotaAvailable ? 0 : null);
+    const limit = Number.isFinite(limitRaw as number) && limitRaw != null && Number(limitRaw) > 0 ? Number(limitRaw) : null;
+    const usageInDrive = Number.isFinite(usageInDriveRaw as number) && usageInDriveRaw != null ? Number(usageInDriveRaw) : (quotaAvailable ? 0 : null);
+    const usageInDriveTrash = Math.max(
+      Number.isFinite(usageInDriveTrashRaw as number) && usageInDriveTrashRaw != null ? Number(usageInDriveTrashRaw) : 0,
+      trashSize,
+    );
+    const percentUsed = limit && usage != null ? Math.min(100, (usage / limit) * 100) : null;
 
     return ok(res, {
       storage: {
-        limit: quota.limit != null ? Number(quota.limit) : null,
-        usage: Number.isFinite(Number(usage)) && usage != null ? Number(usage) : (quotaAvailable ? 0 : null),
-        usageInDrive: Number.isFinite(Number(usageInDrive)) && usageInDrive != null ? Number(usageInDrive) : (quotaAvailable ? 0 : null),
-        usageInDriveTrash: Math.max(
-          Number.isFinite(Number(usageInDriveTrashQuota)) && usageInDriveTrashQuota != null ? Number(usageInDriveTrashQuota) : 0,
-          trashSize,
-        ),
+        limit,
+        usage,
+        usageInDrive,
+        usageInDriveTrash,
+        percentUsed,
         trashCount,
+        trashHasMore,
         quotaAvailable,
       },
       user: { displayName: '', emailAddress: '' }, // jangan bocorkan email service account

@@ -29,7 +29,7 @@ type DriveFile = {
 };
 
 type Breadcrumb = { id: string; name: string };
-type StorageInfo = { limit: number | null; usage: number | null; usageInDrive: number | null; usageInDriveTrash: number; trashCount?: number; quotaAvailable?: boolean };
+type StorageInfo = { limit: number | null; usage: number | null; usageInDrive: number | null; usageInDriveTrash: number; percentUsed?: number | null; trashCount?: number; trashHasMore?: boolean; quotaAvailable?: boolean };
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -204,6 +204,15 @@ export default function Drive() {
 
   const openPreview = async (file: DriveFile) => {
     if (file.isFolder) { openFolder(file); return; }
+    // File Google Workspace (Docs/Sheets/Slides) lebih pas dibuka langsung di Google.
+    const isGoogleWorkspace = file.mimeType.startsWith('application/vnd.google-apps.');
+    if (isGoogleWorkspace) {
+      if (file.webViewLink) {
+        window.open(file.webViewLink, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      // fallback: coba preview PDF
+    }
     if (!isPreviewable(file.mimeType)) {
       setDetail(file);
       return;
@@ -213,7 +222,9 @@ export default function Drive() {
       const url = await fetchBlobUrl(`/api/admin/drive/preview/${encodeURIComponent(file.id)}`, token || '');
       setPreview(p => { if (p?.url) URL.revokeObjectURL(p.url); return { file, url }; });
     } catch (e: any) {
-      setErr(e.message || 'Gagal memuat pratinjau.');
+      // fallback ke Google Drive bila preview gagal
+      if (file.webViewLink) window.open(file.webViewLink, '_blank', 'noopener,noreferrer');
+      else setErr(e.message || 'Gagal memuat pratinjau.');
     } finally { setPreviewLoading(false); }
   };
   const closePreview = () => setPreview(p => { if (p?.url) URL.revokeObjectURL(p.url); return null; });
@@ -417,7 +428,9 @@ export default function Drive() {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const usagePct = (storage?.limit && storage.usage != null) ? Math.min(100, (storage.usage / storage.limit) * 100) : null;
+  const usagePct = storage?.percentUsed != null
+    ? Math.min(100, Number(storage.percentUsed))
+    : (storage?.limit && storage.usage != null ? Math.min(100, (storage.usage / storage.limit) * 100) : null);
 
   /* ---------- render ---------- */
   if (configured === false) {
@@ -449,10 +462,13 @@ export default function Drive() {
           <div className="text-[11px] text-slate-500 mt-0.5 truncate">Folder proyek: {rootId ? 'Terhubung' : 'Belum disetel'}</div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Penyimpanan</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Penyimpanan Drive</div>
+            {usagePct != null && <span className="text-[11px] font-semibold text-slate-500">{usagePct.toFixed(1)}%</span>}
+          </div>
           <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
             {storage
-              ? (storage.usage != null ? `${fmtBytes(storage.usage)}${storage.limit ? ` / ${fmtBytes(storage.limit)}` : ''}` : 'Tidak tersedia')
+              ? (storage.usage != null ? `${fmtBytes(storage.usage)}${storage.limit ? ` / ${fmtBytes(storage.limit)}` : ' (tanpa batas kuota)'}` : 'Tidak tersedia')
               : 'Memuat…'}
           </div>
           {usagePct != null ? (
@@ -460,7 +476,7 @@ export default function Drive() {
               <div className={cn('h-full rounded-full', usagePct > 90 ? 'bg-rose-500' : usagePct > 70 ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${usagePct}%` }} />
             </div>
           ) : (
-            <div className="text-[11px] text-slate-500 mt-1.5">{storage ? (storage.usage != null ? 'Kuota detail tidak dibatasi.' : 'Info kuota tidak disediakan akun Drive.') : 'Mendeteksi penggunaan…'}</div>
+            <div className="text-[11px] text-slate-500 mt-1.5">{storage ? (storage.usage != null ? 'Kuota total tidak dibatasi / tidak terdeteksi.' : 'Info kuota tidak disediakan akun Drive.') : 'Mendeteksi penggunaan…'}</div>
           )}
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
@@ -468,8 +484,15 @@ export default function Drive() {
           <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
             {storage ? fmtBytes(storage.usageInDriveTrash) : 'Memuat…'}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            {storage ? `${Number(storage.trashCount || 0)} item di sampah Drive` : 'Mendeteksi sampah Drive…'}
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>Di sampah: {storage ? fmtBytes(storage.usageInDriveTrash) : '…'}</span>
+            <button
+              type="button"
+              onClick={() => { setShowTrash(true); setQ(''); setQDraft(''); setSelected(new Set()); }}
+              className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              {storage ? `${Number(storage.trashCount || 0)}${storage.trashHasMore ? '+' : ''} item` : '…'}
+            </button>
           </div>
         </div>
       </div>
