@@ -617,7 +617,6 @@ export default function FormatParser() {
             <span className={cn('rounded-lg px-2 py-1 font-semibold', sub.active === false ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400')}>
               {sub.active === false ? 'nonaktif' : 'aktif'}
             </span>
-            <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 font-semibold text-slate-500">v{sub.format?.version || 1}</span>
           </div>
         ) : (
           <p className="text-sm text-slate-500">Belum ada subkategori — buat dulu di menu <b>Kategori &amp; Folder</b>.</p>
