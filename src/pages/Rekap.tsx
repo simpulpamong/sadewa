@@ -589,7 +589,8 @@ export default function Rekap() {
     void load();
   }, [selectedItems, token, load, dialog]);
 
-  const scopeNote = !isSuper ? `Akses dibatasi ke: ${(user?.categoryScopes || []).map(id => catName(id)).join(', ') || '(belum diatur)'}` : null;
+  const scopeNames = (user?.categoryScopes || []).map(id => catName(id)).filter(Boolean);
+  const scopeNote = !isSuper ? (scopeNames.length ? `Admin ${scopeNames.join(', ')}` : 'Admin') : null;
 
   const catOpts = useMemo(() => (isSuper ? [{ value: '', label: 'Semua kategori' }] : []).concat(cats.map(c => ({ value: c.id, label: c.name }))), [cats, isSuper]);
   const subOpts = useMemo(() => [{ value: '', label: 'Semua subkategori' }].concat(subs.filter(s => !catId || s.categoryId === catId).map(s => ({ value: s.id, label: s.name }))), [subs, catId]);

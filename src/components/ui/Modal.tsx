@@ -95,7 +95,7 @@ export function Modal({
         tabIndex={-1}
         role="dialog"
         className={cn(
-          'modal-panel-enter w-full max-w-[calc(100vw-1rem)] sm:max-w-none rounded-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] md:max-h-[calc(100dvh-3rem)] flex flex-col',
+          'modal-panel-enter w-full max-w-[calc(100vw-1.5rem)] rounded-2xl max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col',
           'bg-[var(--app-card)] border border-[var(--app-border)] shadow-2xl overflow-hidden outline-none',
           SIZES[size],
           className,
@@ -103,7 +103,7 @@ export function Modal({
       >
         {/* Header */}
         {title && (
-          <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--app-border)] bg-[var(--app-card)] ws-hd">
+          <div className="flex shrink-0 items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[var(--app-border)] bg-[var(--app-card)] ws-hd">
             <h2 className="text-[15px] font-semibold flex items-center gap-2 min-w-0 text-[var(--app-fg)]">
               {icon}
               <span className="truncate">{title}</span>
@@ -122,7 +122,7 @@ export function Modal({
         )}
 
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-4">
+        <div className="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 sm:px-5 py-4">
           {children}
         </div>
 

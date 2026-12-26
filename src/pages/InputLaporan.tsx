@@ -779,15 +779,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         {/* Kategori & Subkategori */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Kategori</span>
-              {!loading && (
-                <button type="button" onClick={() => void loadMeta()} disabled={busy} aria-label="Muat ulang" title="Muat ulang"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-500 disabled:opacity-50">
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Kategori</span>
             <Dropdown
               value={catId}
               onChange={setCatId}

@@ -157,7 +157,8 @@ export default function Sampah() {
   };
 
   /* ----- Derived values ----- */
-  const scopeNote = !isSuper ? `Akses scope: ${(user?.categoryScopes || []).map(id => cats.find(c => c.id === id)?.name || id).join(', ') || '(belum diatur)'}` : null;
+  const scopeNames = (user?.categoryScopes || []).map(id => cats.find(c => c.id === id)?.name || id).filter(Boolean);
+  const scopeNote = !isSuper ? (scopeNames.length ? `Admin ${scopeNames.join(', ')}` : 'Admin') : null;
   const catName = (id: string) => cats.find(c => c.id === id)?.name || id || '-';
   const subName = (id: string) => subs.find(s => s.id === id)?.name || id || '-';
   const filtered = items;
