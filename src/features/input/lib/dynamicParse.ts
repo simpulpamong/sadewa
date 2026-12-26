@@ -32,9 +32,6 @@ export interface DynamicFormatConfig {
 
 const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const MONTHS = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-const MARK_OPEN = '\u0001';
-const MARK_CLOSE = '\u0002';
-const MONTH_INDEX: Record<string, number> = { januari:0,februari:1,maret:2,april:3,mei:4,juni:5,juli:6,agustus:7,september:8,oktober:9,november:10,desember:11 };
 
 /* -------------------------------------------------------------------------- */
 /* Format nilai kolom → teks laporan                                           */
@@ -138,32 +135,7 @@ export function buildDynamicText(
 /* Ekstraksi kolom dari template teks (fallback bila belum ada definisi)       */
 /* -------------------------------------------------------------------------- */
 
-function normalizeRaw(text: string): string {
-  return String(text || '')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00A0/g, ' ').replace(/\r\n?/g, '\n')
-    .replace(/[ \t]*[•●▪‣◦\-–—][ \t]+/g, '\n')
-    .replace(/\n\s*[-–—]\s*/g, '\n');
-}
-function stripMarkup(text: string): string {
-  return text
-    .replace(/[*~`]/g, ' ')
-    .replace(/(^|[^\p{L}\p{N}])_([^\p{L}\p{N}]|$)/gu, '$1 $2')
-    .replace(/(^|[^\p{L}\p{N}])_/gu, '$1 ')
-    .replace(/_([^\p{L}\p{N}]|$)/gu, ' $1');
-}
-function tidy(line: string, keepDot = false): string {
-  let v = line.replace(/\s+/g, ' ').replace(/^[\s.:;,\-–—]+/, '').replace(/[\s;,]+$/, '');
-  if (!keepDot) v = v.replace(/[\s.]+$/, '');
-  return v.trim();
-}
-function linesOf(value = '', keepDot = false): string[] { return value.split('\n').map((l) => tidy(l, keepDot)).filter(Boolean); }
-const single = (value = '', keepDot = false) => linesOf(value, keepDot).join(' ');
 
-function escRe(s: string) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-function aliasPattern(alias: string): string {
-  const parts = alias.trim().split(/\s+/).filter(Boolean).map(escRe);
-  return parts.join('\\s+');
-}
 
 function inferType(label: string): DynamicFormatField['type'] {
   const lower = label.toLowerCase();
@@ -195,37 +167,6 @@ export function extractFieldsFromTemplate(template: string): DynamicFormatField[
 /* Parser dinamis                                                             */
 /* -------------------------------------------------------------------------- */
 
-function markLabels(raw: string, fields: DynamicFormatField[]): string {
-  let t = normalizeRaw(raw)
-    .replace(/[ \t]*\b(GPS|KOORDINAT)\b(?=[ \t]*[:：]?[ \t]*[-+]?\d)/gi, '\n$1')
-    // eslint-disable-next-line no-control-regex -- strips stray control marker from copied WA text
-    .replace(/(\bWIB\b)[ \t]*\n[ \t]*(?=[*\u0001A-Z])/gi, '$1 ');
-  const defs = fields.map((f) => ({ key: f.key, patterns: Array.from(new Set([f.label, ...(f.aliases || [])])).filter(Boolean).map(aliasPattern) }))
-    .filter((d) => d.patterns.length).sort((a, b) => (b.patterns[0]?.length || 0) - (a.patterns[0]?.length || 0));
-  for (const d of defs) for (const p of d.patterns)
-    t = t.replace(new RegExp(`\\*[ \\t]*(?:${p})[ \\t]*[:：.,-]*[ \\t]*\\*(?:[ \\t]*[:：.,-]*)?`, 'giu'), `\n${MARK_OPEN}${d.key}${MARK_CLOSE} `);
-  for (const d of defs) for (const p of d.patterns)
-    t = t.replace(new RegExp(`(^|\\n)[ \\t]*(?:${p})(?![\\p{L}\\p{N}])[ \\t]*[:：.,-]*[ \\t]*`, 'giu'), (_m, nl: string) => `${nl}\n${MARK_OPEN}${d.key}${MARK_CLOSE} `);
-  return t;
-}
 
-function splitSections(raw: string, fields: DynamicFormatField[]): Record<string, string> {
-  const marked = stripMarkup(markLabels(raw, fields));
-  const parts = marked.split(new RegExp(`${MARK_OPEN}([\\w-]+)${MARK_CLOSE}`));
-  const sections: Record<string, string> = {};
-  for (let i = 1; i < parts.length; i += 2) { if (!(parts[i] in sections)) sections[parts[i]] = parts[i + 1] || ''; }
-  return sections;
-}
 
-function normalizeTime(value: string): string {
-  if (!value) return '';
-  const s = String(value).replace(/wib|wita|wit/gi, ' ').replace(/\s+/g, ' ').trim();
-  const m = /(\d{1,2})\s*[.:,]\s*(\d{1,2})(?:\s*[.:,]\s*(\d{1,2}))?/.exec(s);
-  if (m) return `${m[1].padStart(2, '0')}.${m[2].padStart(2, '0')} WIB`;
-  const h = /(\d{1,2})\s*(?:jam|j)\b/i.exec(s);
-  if (h) return `${h[1].padStart(2, '0')}.00 WIB`;
-  const p = /^(\d{1,2})\s+(\d{2})\b/.exec(s);
-  if (p) return `${p[1].padStart(2, '0')}.${p[2].padStart(2, '0')} WIB`;
-  return single(value);
-}
 

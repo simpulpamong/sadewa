@@ -285,7 +285,7 @@ function PemetaanContent() {
 
   const { items, loading, err, refresh } = useRekapItems(token);
   const { kecamatan: kecFeatures, kelurahan: kelFeatures } = useRegionGeo();
-  const userScopes: string[] = (user?.categoryScopes || []);
+  const userScopes = useMemo(() => (user?.categoryScopes || []) as string[], [user?.categoryScopes]);
 
   const filtered = useMemo(() =>
     items.filter(it => {

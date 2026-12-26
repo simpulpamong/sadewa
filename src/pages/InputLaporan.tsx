@@ -6,8 +6,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera, ImagePlus, Send, Trash2, FileText, CheckCircle2, AlertCircle, Loader2,
-  MapPin, Copy, RotateCcw, ChevronDown, ChevronUp, Settings2, Save, FolderOpen,
-  Download, Eye, GripVertical, X, ExternalLink, Image as ImageIcon,
+  MapPin, RotateCcw, ChevronDown, ChevronUp, Settings2, Save, FolderOpen,
+  Download, X, ExternalLink, Image as ImageIcon,
   ChevronLeft, ChevronRight, Navigation, ArrowUp, ArrowDown,
   ClipboardCheck, FileImage, Info, ZoomIn, RefreshCw,
 } from 'lucide-react';
@@ -93,26 +93,7 @@ function enrichAliases(f: DynamicFormatField): DynamicFormatField {
   return { ...f, aliases: Array.from(new Set([...base, ...extra])) };
 }
 
-const DAY_RE = /(senin|selasa|rabu|kamis|jum'?at|sabtu|minggu)/i;
-const DATE_RE = /(\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}\b|\b\d{1,2}\s+[A-Za-zÀ-ÿ.]+\s+\d{2,4}\b)/i;
-const TIME_RE = /\b\d{1,2}\s*[.:]\s*\d{2}\b/;
-const GPS_RE = /-?\d{1,2}[.,]\d+\s*[,;]?\s*-?\d{2,3}[.,]\d+|[NS]\s*-?\d|[EW]\s*-?\d/i;
 
-function fallbackFilled(f: DynamicFormatField, text: string, parsedValue: string): boolean {
-  if (String(parsedValue || '').trim()) return true;
-  const t = String(text || '');
-  const k = normKey(`${f.key} ${f.label}`);
-  if (/hari|tanggal|tgl/.test(k)) return DAY_RE.test(t) || DATE_RE.test(t);
-  if (/waktu|jam|masuk|berangkat|tiba|mulai|selesai|kembali/.test(k)) return TIME_RE.test(t);
-  if (/gps|koordinat|lat|lng/.test(k)) return GPS_RE.test(t);
-  const labelToken = String(f.label || '').split(/[/(]/)[0].trim();
-  if (labelToken.length >= 4) {
-    const re = new RegExp(`${labelToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:\\-]?\\s*([^\\n]{2,})`, 'i');
-    const m = re.exec(t);
-    if (m && m[1] && !/^[-\s.]+$/.test(m[1])) return true;
-  }
-  return false;
-}
 
 function buildEffectiveFields(
   template: string,
@@ -174,7 +155,8 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const dialog = useDialog();
   const [sp, setSp] = useSearchParams();
   const isSuper = user?.role === 'superadmin';
-  const scopes: string[] = useMemo(() => (user as any)?.categoryScopes || [], [(user as any)?.categoryScopes]);
+  const rawScopes = (user as { categoryScopes?: string[] } | null)?.categoryScopes;
+  const scopes: string[] = useMemo(() => rawScopes || [], [rawScopes]);
 
   /* ----- State metadata ----- */
   const [cats, setCats] = useState<ReportCategory[]>([]);
@@ -728,7 +710,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const readyCount = photos.filter(p => p.status === 'ready').length;
   const viewPhoto = viewer != null ? photos[viewer] : null;
   const mapPhoto = mapModal != null ? photos[mapModal] : null;
-  const canNav = (idx: number | null, dir: -1 | 1) => idx != null && photos[idx + dir]?.status === 'ready';
+  const canNav = useCallback((idx: number | null, dir: -1 | 1) => idx != null && photos[idx + dir]?.status === 'ready', [photos]);
 
   const confirmRemovePhoto = async (id: string) => {
     const ok = await dialog.confirm({ title: 'Hapus Foto', message: 'Yakin ingin menghapus foto ini dari daftar?', confirmLabel: 'Hapus', tone: 'danger' });
@@ -754,7 +736,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [viewer, photos]);
+  }, [viewer, photos, canNav]);
 
   useEffect(() => {
     if (mapModal == null) return;
@@ -1006,7 +988,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
                   {/* Navigasi urutan */}
                   <div className="flex shrink-0 flex-col items-center gap-0.5">
                     <button type="button" disabled={busy || i === 0} onClick={() => movePhoto(i, i - 1)} className="rounded p-0.5 text-slate-400 hover:text-slate-600 disabled:opacity-25" title="Naik"><ArrowUp className="h-3.5 w-3.5" /></button>
-                    <span className="cursor-grab text-slate-300 dark:text-slate-600" title="Geser untuk urutkan"><GripVertical className="h-4 w-4" /></span>
+                    <span className="cursor-grab text-slate-300 dark:text-slate-600" title="Geser untuk urutkan"><ChevronRight className="h-4 w-4 rotate-90" /></span>
                     <button type="button" disabled={busy || i === photos.length - 1} onClick={() => movePhoto(i, i + 1)} className="rounded p-0.5 text-slate-400 hover:text-slate-600 disabled:opacity-25" title="Turun"><ArrowDown className="h-3.5 w-3.5" /></button>
                   </div>
                   {/* Thumbnail */}

@@ -14,10 +14,10 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BookOpen, ChevronDown, ClipboardCheck, FileText, FolderTree, MapPinned,
-  Palette, Printer, ShieldCheck, Smartphone, TableProperties, Trash2, Wand2,
-  Send, ArrowRight, Lightbulb, Search, Keyboard, Info, MessageSquare, Camera,
-  CheckCircle2, Settings, Users,
+  BookOpen, ChevronDown, ClipboardCheck,  FolderTree, MapPinned,
+  Palette, Printer, ShieldCheck,  TableProperties, Trash2, Wand2,
+  Send, ArrowRight, Lightbulb, Search, Keyboard, Info, 
+ 
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 

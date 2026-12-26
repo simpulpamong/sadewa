@@ -30,7 +30,6 @@ export function isIndexedDbAvailable(): boolean {
 
 /** Fallback in-memory bila IDB tidak dapat dipakai. */
 const memory = new Map<string, unknown>();
-let memoryMode = false;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
@@ -55,8 +54,7 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 
   dbPromise.catch(() => {
-    memoryMode = true;
-    dbPromise = null;
+      dbPromise = null;
   });
 
   return dbPromise;
@@ -72,8 +70,7 @@ export async function idbGet<T>(storeName: StoreName, key: string): Promise<T | 
       req.onerror = () => reject(req.error);
     });
   } catch {
-    memoryMode = true;
-    return memory.get(`${storeName}:${key}`) as T | undefined;
+      return memory.get(`${storeName}:${key}`) as T | undefined;
   }
 }
 
@@ -87,8 +84,7 @@ export async function idbSet<T>(storeName: StoreName, key: string, value: T): Pr
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    memoryMode = true;
-    memory.set(`${storeName}:${key}`, value);
+      memory.set(`${storeName}:${key}`, value);
   }
 }
 
@@ -102,8 +98,7 @@ export async function idbDel(storeName: StoreName, key: string): Promise<void> {
       tx.onerror = () => reject(tx.error);
     });
   } catch {
-    memoryMode = true;
-    memory.delete(`${storeName}:${key}`);
+      memory.delete(`${storeName}:${key}`);
   }
 }
 

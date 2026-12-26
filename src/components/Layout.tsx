@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '@/context/AuthContext';
 import { useDialog } from '@/components/ui';
-import { Sidebar, getNavItems } from './layout/Sidebar';
+import { Sidebar } from './layout/Sidebar';
 import { Topbar } from './layout/Topbar';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { CommandPalette, type PaletteCommand } from '@/components/layout/CommandPalette';
@@ -51,9 +51,10 @@ export default function Layout() {
   const { dark, toggle } = useDark();
   const notifications = useNotifications(token);
 
+  const dismissAll = notifications.dismissAll;
   useEffect(() => {
-    if (loc.pathname.startsWith('/rekap')) notifications.dismissAll();
-  }, [loc.pathname, notifications.dismissAll]);
+    if (loc.pathname.startsWith('/rekap')) dismissAll();
+  }, [loc.pathname, dismissAll]);
 
   const paletteCommands: PaletteCommand[] = [
     { to: '/beranda', label: 'Beranda', hint: 'Dashboard statistik & grafik laporan' },

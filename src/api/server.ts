@@ -38,7 +38,6 @@ for (const p of [
 
 type Role = 'superadmin' | 'admin';
 interface Session { userId: string; username: string; role: Role; categoryScopes: string[]; exp: number }
-interface StoredSession extends Session { createdAt: number }
 const sessions = new Map<string, Session>(); // cache lokal (cepat, fallback instance); sumber kebenaran = Firestore admin_sessions
 const SESSION_TTL = 10 * 60 * 60 * 1000; // 10h
 // Authorization cache is deliberately short: role/scope changes and revocations must take effect quickly.
@@ -128,7 +127,7 @@ function parseServiceAccount(rawInput: string) {
     try {
       const unwrapped = JSON.parse(raw.replace(/\r\n/g, '\n'));
       sa = typeof unwrapped === 'string' ? JSON.parse(unwrapped) : unwrapped;
-    } catch (e: any) {
+    } catch {
       throw new Error('FIREBASE_SERVICE_ACCOUNT bukan JSON valid.');
     }
   }
@@ -244,7 +243,6 @@ let _appPromise: Promise<express.Express> | null = null;
 
 async function createApp(): Promise<express.Express> {
   const app = express();
-  const PORT = Number(process.env.PORT || 3010);
   const isVercel = Boolean(process.env.VERCEL);
   const allowed = (process.env.ALLOWED_ORIGINS || 'http://localhost:5175,http://localhost:3010').split(',').map(s => s.trim()).filter(Boolean);
   app.disable('x-powered-by');
@@ -500,13 +498,13 @@ async function createApp(): Promise<express.Express> {
       const username = safeStr(process.env.SEED_ADMIN_USERNAME || 'superadmin', 40).toLowerCase().replace(/[^a-z0-9_.-]/g, '') || 'superadmin';
       await db.collection('admin_users').add({ username, displayName: 'Super Admin', passwordHash: await bcrypt.hash(String(pw), 12), role: 'superadmin', categoryScopes: [], active: true, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       res.json({ success: true, message: `Superadmin '${username}' dibuat.` });
-    } catch (e: any) { res.status(500).json({ success: false, message: 'Bootstrap gagal.' }); }
+    } catch { res.status(500).json({ success: false, message: 'Bootstrap gagal.' }); }
   });
 
   // Users (superadmin)
   app.get('/api/admin/users', auth, superOnly, async (_req, res) => {
     const db = getDb(); const s = await db.collection('admin_users').orderBy('username').get();
-    res.json({ success: true, items: s.docs.map(d => { const { passwordHash, ...u } = d.data() as any; return { id: d.id, ...u }; }) });
+    res.json({ success: true, items: s.docs.map(d => { const { passwordHash: _passwordHash, ...u } = d.data() as any; return { id: d.id, ...u }; }) });
   });
   app.post('/api/admin/users', auth, superOnly, async (req, res) => {
     try {
@@ -521,7 +519,7 @@ async function createApp(): Promise<express.Express> {
       const scopes = roleVal === 'superadmin' ? [] : (Array.isArray(categoryScopes) ? categoryScopes.filter((x: any) => typeof x === 'string').slice(0, 50) : []);
       await db.collection('admin_users').add({ username: uname, displayName: safeStr(displayName || uname, 80), passwordHash: await bcrypt.hash(String(password), 12), role: roleVal, categoryScopes: scopes, active: true, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       res.json({ success: true });
-    } catch (e: any) { res.status(500).json({ success: false, message: 'Gagal membuat pengguna.' }); }
+    } catch { res.status(500).json({ success: false, message: 'Gagal membuat pengguna.' }); }
   });
   app.put('/api/admin/users/:id', auth, superOnly, async (req, res) => {
     try {
@@ -562,7 +560,7 @@ async function createApp(): Promise<express.Express> {
       }
       await ref.set(patch, { merge: true });
       res.json({ success: true });
-    } catch (e: any) { res.status(500).json({ success: false, message: 'Gagal memperbarui pengguna.' }); }
+    } catch { res.status(500).json({ success: false, message: 'Gagal memperbarui pengguna.' }); }
   });
 
   app.delete('/api/admin/users/:id', auth, superOnly, async (req: any, res) => {
@@ -993,15 +991,7 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const base = ['No', 'Waktu Submit', 'ID Laporan', 'Kategori', 'Subkategori'];
       const tail = ['Lokasi', 'Tanggal', 'Pelapor', 'Kronologi', 'Tindakan', 'Keterangan', 'Latitude', 'Longitude', 'Google Maps', 'Folder Drive', 'Jumlah Foto', 'Status'];
       const headers = [...base, ...dynKeys.map(k => dynLabels[k] || k), ...tail];
-      const getVal = (it: any, key: string) => {
-        const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
-        const p = it?.parsed || {};
-        const v = dv?.[key] ?? p?.[key] ?? it?.[key] ?? it?.[key.toLowerCase()] ?? '';
-        if (v === null || v === undefined) return '';
-        if (Array.isArray(v)) return v.join(', ');
-        if (typeof v === 'object') return JSON.stringify(v);
-        return String(v);
-      };
+
       const rows = items.map((it: any, idx: number) => {
         const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
         const p = it?.parsed || {};
@@ -1840,7 +1830,7 @@ export default async function handler(req: any, res: any) {
 const isDirect = typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module;
 if (!process.env.VERCEL && (isDirect || process.env.NODE_ENV === 'production' || process.argv[1]?.includes('server'))) {
   getApp().then(app => {
-    const PORT = Number(process.env.PORT || 3010);
-    app.listen(PORT, () => console.log(`SADEWA Admin running on :${PORT}`));
+      const port = Number(process.env.PORT || 3010);
+      app.listen(port, () => console.log(`SADEWA Admin running on :${port}`));
   }).catch(e => { console.error(e); process.exit(1); });
 }

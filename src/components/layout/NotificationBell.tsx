@@ -11,7 +11,6 @@ import {
   Bell, BellRing, X, MapPin, Image as ImgIcon, ArrowRight, CheckCheck,
   RefreshCw, FileText,
 } from 'lucide-react';
-import { cn } from '@/lib/cn';
 import type { NotificationState, ReportNotification } from '@/hooks/useNotifications';
 
 function timeLabel(seenAt: number): string {

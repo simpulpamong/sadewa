@@ -34,7 +34,7 @@ import {
 import { loadRegionJson, REGION_JSON, slugify, statsFor } from '@/pemetaan/lib/geo';
 import { useApp } from '@/pemetaan/lib/store';
 import { authHeaders, useAuth } from '@/context/AuthContext';
-import type { Orientation, PrintConfig, RegionCollection, RegionFeature } from '@/pemetaan/lib/types';
+import type { Orientation, PrintConfig, RegionFeature } from '@/pemetaan/lib/types';
 
 export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const app = useApp();

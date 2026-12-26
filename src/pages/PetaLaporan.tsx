@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MapPinned, Layers, Maximize2, Minimize2, Navigation, Crosshair, Plus, Minus,
-  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Camera, Calendar, User, MapPin as Pin, Route, X,
+  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Calendar, User, MapPin as Pin, Route,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';

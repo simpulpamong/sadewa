@@ -14,7 +14,7 @@ import type {
   StatsResult,
 } from './types';
 import { NO_DATA_COLOR } from './defaults';
-import { RISK_SCORES, scoreKey } from './types';
+import { scoreKey } from './types';
 import { accRing, accToBBox, newAcc, type BBox, bboxToLeafletBounds, visualCentroid } from './projection';
 
 /* -------------------------------------------------------------------------- */

@@ -34,7 +34,6 @@ import type {
   RiskCategory,
   Score,
   ScoreMap,
-  ScoreRecord,
   StatsResult,
   ToastMessage,
   ViewState,

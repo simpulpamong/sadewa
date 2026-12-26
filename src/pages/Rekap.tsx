@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RefreshCw, ExternalLink, Filter, MapPin, Pencil, Trash2, Image as ImageIcon,
   Save, AlertTriangle, Printer, FileSignature, TableProperties, Download, Plus,
-  ChevronUp, ChevronDown, Eye, X, Search, ArrowLeft, ArrowRight,
-  ClipboardCheck, Navigation, Route, FolderOpen, Calendar, User, Info as InfoIcon,
-  CheckCircle2, SortAsc, SortDesc, Maximize2, FileText, BarChart3,
+  Eye, X, Search,
+  ClipboardCheck, Navigation, Route, FolderOpen,
+  CheckCircle2, SortAsc, SortDesc, FileText, BarChart3,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
@@ -588,7 +588,7 @@ export default function Rekap() {
     if (okCount) setMsg(`${okCount} laporan dipindah ke Sampah.${failCount ? ` ${failCount} gagal.` : ''}`);
     if (failCount && !okCount) setErr(`Gagal memindahkan ${failCount} laporan ke Sampah.`);
     void load();
-  }, [selectedItems, token, load]);
+  }, [selectedItems, token, load, dialog]);
 
   const scopeNote = !isSuper ? `Akses dibatasi ke: ${(user?.categoryScopes || []).map(id => catName(id)).join(', ') || '(belum diatur)'}` : null;
 

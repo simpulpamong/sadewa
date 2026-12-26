@@ -19,7 +19,6 @@ function fromIso(v?: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 function daysInMonth(y: number, m: number) { return new Date(y, m + 1, 0).getDate(); }
-function sameMonth(a: Date, y: number, m: number) { return a.getFullYear() === y && a.getMonth() === m; }
 
 export function formatIsoDateId(value?: string): string {
   const d = fromIso(value);

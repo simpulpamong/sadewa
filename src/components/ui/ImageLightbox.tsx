@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X, ChevronLeft, ChevronRight, Download, ExternalLink, ZoomIn, ZoomOut,
-  Maximize2, AlertCircle, Loader2,
+  AlertCircle, Loader2,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 

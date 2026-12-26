@@ -16,9 +16,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Save, Wand2, Plus, Trash2, Copy, ArrowUp, ArrowDown, Loader2, RefreshCw,
-  FileText, Eye, EyeOff, CheckCircle2, AlertTriangle, Info,
-  Sparkles, Braces, Download, Upload, ChevronRight, ChevronDown as CDown,
-  Code2, Settings2, LayoutList, GripVertical, Hash, CalendarDays, Clock,
+  Sparkles, Download, Upload,
+  Settings2, LayoutList, Hash, CalendarDays, Clock,
   CalendarClock, ChevronDown, CircleDot, ListChecks, MapPin, Camera, Paperclip,
   AlignLeft, Type, X,
 } from 'lucide-react';
@@ -36,13 +35,10 @@ import {
   createField,
   defaultWaTemplate,
   metaOf,
-  sampleValueOf,
-  templateFromFields,
   uniqueKey,
   validateFormat,
   FIELD_TYPE_LABEL,
 } from '@/features/format/lib/builder';
-import { extractFieldsFromTemplate, renderTemplateTokens, formatFieldValue } from '@/features/input/lib/dynamicParse';
 import type { FieldValue } from '@/components/form/FormFieldCard';
 
 /* -------------------------------------------------------------------------- */
@@ -69,30 +65,6 @@ function defaultSample(field: FormatField): FieldValue {
   }
 }
 
-type RawField = {
-  key: string; label: string; aliases?: string[];
-  required?: boolean; type?: string; placeholder?: string; helper?: string; options?: string[];
-};
-
-function mergeExtracted(existing: FormatField[], extracted: RawField[]): FormatField[] {
-  const byLabel = new Map(existing.map(f => [f.label.toLowerCase(), f]));
-  const out: FormatField[] = [...existing];
-  for (const cand of extracted) {
-    const found = byLabel.get(cand.label.toLowerCase());
-    if (found) {
-      found.aliases = Array.from(new Set([...(found.aliases || []), ...(cand.aliases || [])]));
-      continue;
-    }
-    if (out.some(f => f.key === cand.key)) continue;
-    out.push({
-      ...cand,
-      aliases: cand.aliases || [],
-      type: (cand.type as FormatField['type']) || 'text',
-      key: uniqueKey(cand.label, out.map(f => f.key)),
-    });
-  }
-  return out;
-}
 
 function getTypeIcon(type?: string): React.ComponentType<{ className?: string }> {
   switch (type) {
@@ -133,7 +105,7 @@ interface FieldCardProps {
 }
 
 function FieldCard({
-  field, index, expanded, onToggleExpand,
+  field, index: _index, expanded, onToggleExpand,
   onPatch, onRemove, onDuplicate, onMoveUp, onMoveDown, onRekey, onAutoAlias,
   isFirst, isLast, disabled,
 }: FieldCardProps) {
@@ -474,28 +446,6 @@ export default function FormatParser() {
     setRightTab('template');
   };
 
-  const buildWaTemplate = () => {
-    const t = defaultWaTemplate(fields, sub?.name || 'Laporan');
-    setMainTemplate(t);
-    setMsg('Template disusun dari kolom form (token {key}).');
-    setRightTab('template');
-  };
-
-  const deriveFromTemplate = () => {
-    const src = waTemplate || template;
-    const extracted = extractFieldsFromTemplate(src);
-    if (!extracted.length) {
-      dialog.toast('Tidak menemukan pola LABEL: pada template.', 'warning');
-      return;
-    }
-    const merged = mergeExtracted(fields, extracted);
-    setFields(merged);
-    setSamples(prev => ({
-      ...Object.fromEntries(merged.map(f => [f.key, prev[f.key] ?? defaultSample(f)])),
-    }));
-    dialog.toast(`${extracted.length} kolom terdeteksi dari template (digabung dengan kolom existing).`, 'success');
-  };
-
   /* ---------------------------------------------------------------- ekspor / impor */
 
   const exportJson = () => {
@@ -761,7 +711,7 @@ export default function FormatParser() {
             {/* Tab selector */}
             <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
               {([
-                { key: 'preview', label: 'Pratinjau Form', icon: Eye },
+                { key: 'preview', label: 'Pratinjau Form', icon: LayoutList },
                 { key: 'template', label: 'Template Pesan', icon: WhatsAppIcon as any },
               ] as const).map(t => {
                 const TIcon = t.icon;

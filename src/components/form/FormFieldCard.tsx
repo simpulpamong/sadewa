@@ -26,7 +26,7 @@ import { LocationPicker } from '@/components/ui/LocationPicker';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { cn } from '@/lib/cn';
 import type { FormatField } from '@/types';
-import { metaOf, FIELD_TYPE_LABEL } from '@/features/format/lib/builder';
+import { FIELD_TYPE_LABEL } from '@/features/format/lib/builder';
 
 export type FieldValue = string | string[];
 
@@ -259,7 +259,6 @@ function getFieldIcon(type?: string): React.ComponentType<{ className?: string }
 /** Kartu kolom bergaya Google Form: label, tanda wajib, helper, kontrol. */
 export function FormFieldCard({ field, value, onChange, disabled, index, compact }: FormFieldCardProps) {
   const Icon = getFieldIcon(field.type);
-  const typeMeta = metaOf(field.type);
   const typeLbl = FIELD_TYPE_LABEL[field.type || 'text'] || field.type || 'teks';
 
   if (compact) {

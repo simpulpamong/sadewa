@@ -93,11 +93,6 @@ function normalizePhotoLinks(value: unknown): PhotoLink[] {
   }).filter((item) => item.link);
 }
 
-function describePhoto(photo: PhotoLink): string {
-  const origin = photo.source === 'camera' ? 'kamera langsung' : 'galeri perangkat';
-  const gps = photo.meta?.hasGps ? 'dengan koordinat GPS/watermark' : 'tanpa koordinat GPS';
-  return `Dokumentasi ${origin}, ${gps}.`;
-}
 
 async function generateReportId(req: Request, res: Response, body: SadewaBody) {
   const resolved = await resolveSubcategory(str(body.data?.kategori, 120) || 'kebakaran');
@@ -118,8 +113,8 @@ async function generateReportId(req: Request, res: Response, body: SadewaBody) {
     } catch {}
   }
   const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${pad(d.getDate())}${pad(d.getMonth() + 1)}${d.getFullYear()}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${pad2(d.getDate())}${pad2(d.getMonth() + 1)}${d.getFullYear()}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
   return ok(res, { reportId: `${categoryCode}-${stamp}` });
 }
 
@@ -203,7 +198,6 @@ async function submitLaporan(req: Request, res: Response, body: SadewaBody) {
   const folderUrl = str(body.data?.folderUrl, 500);
   const categoryCode = storage.reportSheet.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 16) || 'LAPORAN';
   const submitDate = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
   // ID dari client hanya boleh menjadi referensi/idempotency key; ID final selalu dibuat server-side.
   // Ini mencegah overwrite laporan lain melalui document ID yang dipalsukan.
   const reportId = `SLK-${categoryCode}-${submitDate.getTime()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;

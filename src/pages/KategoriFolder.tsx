@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus, Pencil, Save, FolderTree, ChevronDown, ChevronRight, Zap, Loader2, CheckCircle2,
-  RefreshCw, FileText, Search, Shapes, BarChart3, ArrowRight, Copy, Trash2, AlertTriangle,
-  Tag, Eye, ExternalLink, Settings, Info as InfoIcon,
+  RefreshCw, FileText, Search, Shapes, BarChart3, Copy,
+  Tag, Eye, Info as InfoIcon,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
@@ -10,7 +10,7 @@ import { useAuth, authHeaders } from '@/context/AuthContext';
 import { IconPicker } from '@/components/IconPicker';
 import { getKategoriIcon } from '@/components/KategoriIcons';
 import { getCategoryLogoSrc, getCategoryLogoLabel } from '@/lib/categoryLogo';
-import { Modal, Switch, Dropdown, useDialog } from '@/components/ui';
+import { Modal, Switch, useDialog } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory } from '@/types';
 
@@ -94,7 +94,7 @@ export default function KategoriFolder() {
     if (!editCat?.name) { dialog.toast('Nama kategori wajib diisi.', 'warning'); return; }
     setBusy('cat');
     try {
-      const { icon, tone, ...rest } = editCat as any;
+      const { icon: _icon, tone: _tone, ...rest } = editCat as any;
       const payload = { ...rest, order: Number(rest.order || 0) };
       const url = editCat.id ? `/api/admin/categories/${editCat.id}` : '/api/admin/categories';
       await api<any>(url, { method: editCat.id ? 'PUT' : 'POST', headers: authHeaders(token), body: JSON.stringify(payload) });
@@ -346,7 +346,6 @@ export default function KategoriFolder() {
             const isOpen = openCats[cat.id] ?? true;
             const catLogo = getCategoryLogoSrc(cat as any);
             const provisioning = busy === cat.id;
-            const totalF = children.reduce((n, s) => n + (s.format?.fields?.length || 0), 0);
             return (
               <div key={cat.id} className={cn('overflow-hidden rounded-2xl border bg-white transition-all dark:bg-[#0F172A]', cat.config?.spreadsheetId && cat.config?.driveRootFolderId ? 'border-emerald-500/25' : 'border-slate-200 dark:border-slate-800')}>
                 {/* Kategori header */}

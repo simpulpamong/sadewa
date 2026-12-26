@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   RefreshCw, RotateCcw, Trash2, AlertTriangle, Image as ImageIcon,
-  MapPin, Calendar, FileText, ExternalLink, X, FolderOpen, Eye,
+  MapPin, X, FolderOpen, Eye,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';

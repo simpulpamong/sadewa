@@ -267,7 +267,7 @@ function TileLayerAutoplay() {
       if (layer) map.removeLayer(layer);
       if (attribution) map.attributionControl?.removeAttribution(attribution);
     };
-  }, [map, option.id, option.attribution, option.maxZoom, toast]);
+  }, [map, option, toast]);
 
   return null;
 }
