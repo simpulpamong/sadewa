@@ -29,8 +29,6 @@ type DriveFile = {
 };
 
 type Breadcrumb = { id: string; name: string };
-type StorageInfo = { limit: number | null; usage: number | null; usageInDrive: number | null; usageInDriveTrash: number; percentUsed?: number | null; trashCount?: number; trashHasMore?: boolean; quotaAvailable?: boolean };
-
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 function fmtBytes(n: number, emptyLabel = '0 B') {
@@ -106,9 +104,6 @@ export default function Drive() {
   const [showTrash, setShowTrash] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const [storage, setStorage] = useState<StorageInfo | null>(null);
-  const [accountEmail, setAccountEmail] = useState('');
-
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [renameTarget, setRenameTarget] = useState<DriveFile | null>(null);
@@ -140,14 +135,7 @@ export default function Drive() {
     }
   }, [token]);
 
-  const loadStorage = useCallback(async () => {
-    try {
-      const r = await api<{ success: true; storage: StorageInfo; user: { displayName: string; emailAddress: string } }>('/api/admin/drive/storage', { headers: authHeaders(token), swr: false });
-      setStorage(r.storage);
-      // Email service account sengaja tidak ditampilkan.
-      setAccountEmail('');
-    } catch { /* non-blocking */ }
-  }, [token]);
+
 
   const loadList = useCallback(async (folderId: string, opts?: { trash?: boolean; query?: string }) => {
     if (!folderId && !opts?.trash) return;
@@ -172,7 +160,7 @@ export default function Drive() {
     } finally { setLoading(false); }
   }, [token]);
 
-  useEffect(() => { void loadConfig(); void loadStorage(); }, [loadConfig, loadStorage]);
+  useEffect(() => { void loadConfig(); }, [loadConfig]);
   useEffect(() => {
     if (configured && (currentId || showTrash)) void loadList(currentId, { trash: showTrash, query: q });
   }, [configured, currentId, showTrash, q, loadList]);
@@ -193,7 +181,7 @@ export default function Drive() {
   };
   const goBreadcrumb = (id: string) => { setShowTrash(false); setQ(''); setQDraft(''); setCurrentId(id); };
 
-  const refresh = () => { void loadList(currentId, { trash: showTrash, query: q }); void loadStorage(); };
+  const refresh = () => { void loadList(currentId, { trash: showTrash, query: q }); };
 
   const toggleSelect = (id: string) => {
     setSelected(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -443,21 +431,17 @@ export default function Drive() {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const usagePct = storage?.percentUsed != null
-    ? Math.min(100, Number(storage.percentUsed))
-    : (storage?.limit && storage.usage != null ? Math.min(100, (storage.usage / storage.limit) * 100) : null);
-
   /* ---------- render ---------- */
   if (configured === false) {
     return (
-      <div className="space-y-5">
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-500/10 p-6">
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-500/10 p-5">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5" />
+            <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
             <div>
               <h2 className="text-base font-bold text-amber-800 dark:text-amber-200">Google Drive belum dikonfigurasi</h2>
               <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
-                Tambahkan kredensial Google (GOOGLE_SERVICE_ACCOUNT_JSON atau OAuth) dan GOOGLE_DRIVE_FOLDER_ID pada environment server, lalu muat ulang.
+                Tambahkan kredensial Google dan <code className="px-1 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30">GOOGLE_DRIVE_FOLDER_ID</code> pada environment server, lalu muat ulang.
               </p>
               {err && <p className="mt-2 text-sm text-rose-600">{err}</p>}
             </div>
@@ -469,56 +453,6 @@ export default function Drive() {
 
   return (
     <div className="space-y-4">
-      {/* Header / stats */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Akses Drive</div>
-          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white truncate">Admin Sadewa</div>
-          <div className="text-[11px] text-slate-500 mt-0.5 truncate">Folder proyek: {rootId ? 'Terhubung' : 'Belum disetel'}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Penyimpanan Drive</div>
-            {usagePct != null && <span className="text-[11px] font-semibold text-slate-500">{usagePct.toFixed(1)}%</span>}
-          </div>
-          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
-            {storage
-              ? (storage.usage != null
-                  ? (storage.limit ? `${fmtBytes(storage.usage)} / ${fmtBytes(storage.limit)}` : `${fmtBytes(storage.usage)} terpakai`)
-                  : 'Tidak tersedia')
-              : 'Memuat…'}
-          </div>
-          {usagePct != null ? (
-            <div className="mt-2 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div className={cn('h-full rounded-full', usagePct > 90 ? 'bg-rose-500' : usagePct > 70 ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${usagePct}%` }} />
-            </div>
-          ) : (
-            <div className="text-[11px] text-slate-500 mt-1.5">
-              {storage
-                ? (storage.usage != null
-                    ? (storage.limit ? 'Kuota terdeteksi.' : 'Kuota total tidak terdeteksi dari akun ini.')
-                    : 'Kuota tidak tersedia (pastikan OAuth akun pemilik Drive aktif).')
-                : 'Mendeteksi penggunaan…'}
-            </div>
-          )}
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-3 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sampah Drive</div>
-          <div className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">
-            {storage ? fmtBytes(storage.usageInDriveTrash) : 'Memuat…'}
-          </div>
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-            <span>Di sampah: {storage ? fmtBytes(storage.usageInDriveTrash) : '…'}</span>
-            <button
-              type="button"
-              onClick={() => { setShowTrash(true); setQ(''); setQDraft(''); setSelected(new Set()); }}
-              className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-            >
-              {storage ? `${Number(storage.trashCount || 0)}${storage.trashHasMore ? '+' : ''} item` : '…'}
-            </button>
-          </div>
-        </div>
-      </div>
 
       {/* Main card */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
@@ -643,10 +577,42 @@ export default function Drive() {
 
         {/* Content */}
         {loading ? (
-          <div className="px-6 py-16 text-center text-sm text-slate-500">
-            <Loader2 className="h-6 w-6 animate-spin mx-auto mb-3 text-blue-500" />
-            Memuat isi Drive…
-          </div>
+          view === 'grid' ? (
+            <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 animate-pulse">
+                  <div className="h-20 rounded-lg bg-slate-100 dark:bg-slate-800 mb-2" />
+                  <div className="h-3 rounded bg-slate-100 dark:bg-slate-800 w-4/5 mb-1.5" />
+                  <div className="h-2.5 rounded bg-slate-100 dark:bg-slate-800 w-2/5" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[640px]">
+                <thead className="bg-slate-50/80 dark:bg-slate-900/40 text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3 w-10"></th>
+                    <th className="px-4 py-3 text-left font-semibold">Nama</th>
+                    <th className="px-4 py-3 text-left font-semibold">Ukuran</th>
+                    <th className="px-4 py-3 text-left font-semibold">Diubah</th>
+                    <th className="px-4 py-3 text-right font-semibold">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-4 py-3"><div className="h-4 w-4 rounded bg-slate-100 dark:bg-slate-800" /></td>
+                      <td className="px-4 py-3"><div className="flex items-center gap-3"><div className="h-9 w-9 rounded-lg bg-slate-100 dark:bg-slate-800" /><div className="space-y-1.5 flex-1"><div className="h-3.5 rounded bg-slate-100 dark:bg-slate-800 w-48 max-w-full" /><div className="h-2.5 rounded bg-slate-100 dark:bg-slate-800 w-24" /></div></div></td>
+                      <td className="px-4 py-3"><div className="h-3 rounded bg-slate-100 dark:bg-slate-800 w-14" /></td>
+                      <td className="px-4 py-3"><div className="h-3 rounded bg-slate-100 dark:bg-slate-800 w-28" /></td>
+                      <td className="px-4 py-3"><div className="h-8 rounded bg-slate-100 dark:bg-slate-800 w-24 ml-auto" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : items.length === 0 ? (
           <div className="px-6 py-16 text-center">
             <div className="mx-auto w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 grid place-items-center mb-3">
@@ -657,7 +623,7 @@ export default function Drive() {
           </div>
         ) : view === 'list' ? (
           <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-sm min-w-[860px]">
+            <table className="w-full text-sm min-w-[640px]">
               <thead className="bg-slate-50/80 dark:bg-slate-900/40 text-[11px] uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-4 py-3 w-10">
@@ -667,7 +633,6 @@ export default function Drive() {
                   <th className="px-4 py-3 text-left font-semibold">Nama</th>
                   <th className="px-4 py-3 text-left font-semibold">Ukuran</th>
                   <th className="px-4 py-3 text-left font-semibold">Diubah</th>
-                  <th className="px-4 py-3 text-left font-semibold">Pemilik/Editor</th>
                   <th className="px-4 py-3 text-right font-semibold">Aksi</th>
                 </tr>
               </thead>
@@ -697,8 +662,7 @@ export default function Drive() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">{f.isFolder ? '—' : fmtBytes(f.size)}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">{fmtDate(f.modifiedTime)}</td>
-                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap max-w-[180px] truncate">{f.modifiedBy || f.owner || '—'}</td>
+                    <td className="px-4 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap text-xs">{fmtDate(f.modifiedTime)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
                         {!showTrash && !f.isFolder && (
@@ -871,13 +835,11 @@ export default function Drive() {
                 <p className="text-xs text-slate-500 mt-0.5 break-all">{detail.mimeType}</p>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">ID</div><div className="mt-1 text-slate-700 dark:text-slate-200 break-all text-xs font-mono">{detail.id}</div></div>
+            <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Ukuran</div><div className="mt-1 text-slate-700 dark:text-slate-200">{detail.isFolder ? '—' : fmtBytes(detail.size)}</div></div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Tipe</div><div className="mt-1 text-slate-700 dark:text-slate-200 break-words text-xs">{detail.isFolder ? 'Folder' : detail.mimeType}</div></div>
               <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Dibuat</div><div className="mt-1 text-slate-700 dark:text-slate-200">{fmtDate(detail.createdTime)}</div></div>
               <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Diubah</div><div className="mt-1 text-slate-700 dark:text-slate-200">{fmtDate(detail.modifiedTime)}</div></div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Pemilik</div><div className="mt-1 text-slate-700 dark:text-slate-200 break-words">{detail.owner || '—'}</div></div>
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><div className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold">Terakhir diubah oleh</div><div className="mt-1 text-slate-700 dark:text-slate-200 break-words">{detail.modifiedBy || '—'}</div></div>
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               {!detail.isFolder && (
