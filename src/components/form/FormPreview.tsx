@@ -24,6 +24,7 @@ interface FormPreviewProps {
   waTemplate: string;
   subName?: string;
   catName?: string;
+  showCompleteness?: boolean;
 }
 
 export function FormPreview({
@@ -33,6 +34,7 @@ export function FormPreview({
   waTemplate,
   subName,
   catName,
+  showCompleteness = true,
 }: FormPreviewProps) {
   const [showWa, setShowWa] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -137,7 +139,7 @@ export function FormPreview({
           )}
 
           {/* Kelengkapan kolom */}
-          {displayFields.length > 0 && (
+          {showCompleteness && displayFields.length > 0 && (
             <div className={cn('rounded-xl border p-3.5', requiredMissing ? 'border-amber-500/25 bg-amber-500/5' : 'border-emerald-500/25 bg-emerald-500/5')}>
               <div className="mb-2 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">

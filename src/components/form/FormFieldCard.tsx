@@ -118,8 +118,9 @@ export function FieldControl({ field, value, onChange, disabled }: FormFieldCont
 
     case 'select': {
       const opts = (field.options || []).map(o => ({ value: o, label: o }));
+      if (!opts.length) return <p className="text-xs text-slate-400 italic">Belum ada opsi — tambahkan pada pengaturan kolom di Format &amp; Parser.</p>;
       return (
-        <Dropdown value={text} onChange={set} disabled={disabled || !opts.length}
+        <Dropdown value={text} onChange={set} disabled={disabled}
           options={[{ value: '', label: field.placeholder || 'Pilih…' }, ...opts]} />
       );
     }

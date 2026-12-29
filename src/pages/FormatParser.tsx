@@ -300,6 +300,24 @@ export default function FormatParser() {
   /* Tab panel kanan: preview | template */
   type RightTab = 'preview' | 'template';
   const [rightTab, setRightTab] = useState<RightTab>('preview');
+  const waTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+  const insertTemplateToken = (token: string) => {
+    const el = waTextareaRef.current;
+    if (!el) {
+      setMainTemplate(waTemplate + token);
+      return;
+    }
+    const start = el.selectionStart ?? waTemplate.length;
+    const end = el.selectionEnd ?? waTemplate.length;
+    const next = waTemplate.slice(0, start) + token + waTemplate.slice(end);
+    setMainTemplate(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + token.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
 
   const [fields, setFields] = useState<FormatField[]>([]);
   const [waTemplate, setWaTemplate] = useState('');
@@ -729,6 +747,7 @@ export default function FormatParser() {
                 waTemplate={waTemplate}
                 subName={sub?.name}
                 catName={cats.find(c => c.id === sub?.categoryId)?.name}
+                showCompleteness={false}
               />
             )}
 
@@ -747,19 +766,20 @@ export default function FormatParser() {
                   </div>
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {fields.map(f => (
-                      <button key={`tok-${f.key}`} type="button" onClick={() => setMainTemplate(waTemplate + `{${f.key}}`)}
+                      <button key={`tok-${f.key}`} type="button" onClick={() => insertTemplateToken(`{${f.key}}`)}
                         className="rounded-md border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 hover:border-emerald-400 hover:text-emerald-600 transition">
                         {`{${f.key}}`}
                       </button>
                     ))}
                     {(['reportId', 'jumlahFoto', 'folderUrl', 'tanggalSubmit'] as const).map(k => (
-                      <button key={k} type="button" onClick={() => setMainTemplate(waTemplate + `{${k}}`)}
+                      <button key={k} type="button" onClick={() => insertTemplateToken(`{${k}}`)}
                         className="rounded-md border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 font-mono text-[11px] text-violet-500 hover:border-violet-400 hover:bg-violet-500/5 transition">
                         {`{${k}}`}
                       </button>
                     ))}
                   </div>
                   <textarea
+                    ref={waTextareaRef}
                     value={waTemplate}
                     onChange={e => setMainTemplate(e.target.value)}
                     rows={14}
