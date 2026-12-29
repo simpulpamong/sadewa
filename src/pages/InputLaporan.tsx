@@ -884,69 +884,9 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       </div>
 
       {/* Grid kerja */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.15fr_.85fr]">
-        {/* Kolom laporan */}
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
-                <ClipboardCheck className="h-4 w-4 text-blue-500" />
-                Kolom Laporan{sub ? ` — ${sub.name}` : ''}
-              </h3>
-              <span className={cn('text-xs font-semibold', requiredMissing ? 'text-amber-500' : 'text-emerald-500')}>
-                {filledCount}/{formFields.length} terisi
-              </span>
-            </div>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[.9fr_1.1fr]">
+        {/* Dokumentasi foto */}
 
-            {formFields.length > 0 ? (
-              <div className="space-y-3">
-                {formFields.map((field, i) => (
-                  <FormFieldCard
-                    key={`${field.key}-${i}`}
-                    index={i + 1}
-                    field={field as any}
-                    value={fieldValues[field.key]}
-                    onChange={v => setFieldValues(p => ({ ...p, [field.key]: v }))}
-                    disabled={busy}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-sm text-slate-500">
-                <Info className="mx-auto mb-2 h-5 w-5 text-slate-300" />
-                Format subkategori belum memiliki kolom.
-                Atur di menu <b>Format &amp; Parser</b> — tambah kolom seperti Google Form.
-              </div>
-            )}
-          </div>
-
-          {/* Kelengkapan */}
-          {formFields.length > 0 && (
-            <div className={cn('rounded-2xl border p-4 sm:p-5 shadow-sm', requiredMissing ? 'border-amber-500/25 bg-white dark:bg-[#0F172A]' : 'border-emerald-500/25 bg-white dark:bg-[#0F172A]')}>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                  {requiredMissing ? <AlertCircle className="h-4 w-4 text-amber-500" /> : <CheckCircle2 className="h-4 w-4 text-emerald-500" />}
-                  Kelengkapan Kolom
-                </span>
-                <span className={cn('rounded-lg px-2 py-1 text-xs font-semibold', requiredMissing ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400')}>
-                  {filledCount}/{formFields.length} terisi {requiredMissing ? `· ${requiredMissing} wajib belum` : '· lengkap'}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {checklist.map(({ field, filled }) => (
-                  <div key={`${field.key}-${field.label}`}
-                    className={cn('flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs', filled ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300' : 'border-slate-200 dark:border-slate-700 text-slate-500')}>
-                    <span className={cn('grid h-4 w-4 place-items-center rounded-md text-[9px] font-bold shrink-0', filled ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700')}>{filled ? '✓' : ''}</span>
-                    <span className="truncate">{field.label}</span>
-                    {field.required && !filled ? <span className="ml-auto shrink-0 text-[10px] text-amber-500">wajib</span> : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Panel kanan */}
         <div className="space-y-5">
           {/* Dokumentasi foto */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5 shadow-sm">
@@ -1026,22 +966,81 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
             </div>
           </div>
 
-          {/* Pratinjau WA */}
-          {/* Tombol kirim */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5 shadow-sm">
-            <button
-              type="button"
-              onClick={submit}
-              disabled={busy || !sub || !text.trim() || !readyCount || processingCount > 0 || requiredMissing > 0}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b63b6] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0a579f] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy ? <><Loader2 className="h-4 w-4 animate-spin" />{progress || 'Memproses…'}</> : <><Send className="h-4 w-4" />Kirim Laporan</>}
-            </button>
-            <p className="mt-2 text-center text-[11px] text-slate-500">
-              Pastikan kolom wajib lengkap dan minimal 1 foto siap sebelum mengirim.
-            </p>
-          </div>
         </div>
+
+        {/* Kolom laporan */}
+
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                <ClipboardCheck className="h-4 w-4 text-blue-500" />
+                Kolom Laporan{sub ? ` — ${sub.name}` : ''}
+              </h3>
+              <span className={cn('text-xs font-semibold', requiredMissing ? 'text-amber-500' : 'text-emerald-500')}>
+                {filledCount}/{formFields.length} terisi
+              </span>
+            </div>
+
+            {formFields.length > 0 ? (
+              <div className="space-y-3">
+                {formFields.map((field, i) => (
+                  <FormFieldCard
+                    key={`${field.key}-${i}`}
+                    index={i + 1}
+                    field={field as any}
+                    value={fieldValues[field.key]}
+                    onChange={v => setFieldValues(p => ({ ...p, [field.key]: v }))}
+                    disabled={busy}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-sm text-slate-500">
+                <Info className="mx-auto mb-2 h-5 w-5 text-slate-300" />
+                Format subkategori belum memiliki kolom.
+                Atur di menu <b>Format &amp; Parser</b> — tambah kolom seperti Google Form.
+              </div>
+            )}
+          </div>
+
+          {/* Kelengkapan */}
+          {formFields.length > 0 && (
+            <div className={cn('rounded-2xl border p-4 sm:p-5 shadow-sm', requiredMissing ? 'border-amber-500/25 bg-white dark:bg-[#0F172A]' : 'border-emerald-500/25 bg-white dark:bg-[#0F172A]')}>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+                  {requiredMissing ? <AlertCircle className="h-4 w-4 text-amber-500" /> : <CheckCircle2 className="h-4 w-4 text-emerald-500" />}
+                  Kelengkapan Kolom
+                </span>
+                <span className={cn('rounded-lg px-2 py-1 text-xs font-semibold', requiredMissing ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400')}>
+                  {filledCount}/{formFields.length} terisi {requiredMissing ? `· ${requiredMissing} wajib belum` : '· lengkap'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {checklist.map(({ field, filled }) => (
+                  <div key={`${field.key}-${field.label}`}
+                    className={cn('flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs', filled ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300' : 'border-slate-200 dark:border-slate-700 text-slate-500')}>
+                    <span className={cn('grid h-4 w-4 place-items-center rounded-md text-[9px] font-bold shrink-0', filled ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700')}>{filled ? '✓' : ''}</span>
+                    <span className="truncate">{field.label}</span>
+                    {field.required && !filled ? <span className="ml-auto shrink-0 text-[10px] text-amber-500">wajib</span> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Tombol kirim */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-4 sm:p-5 shadow-sm">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={busy || !sub || !text.trim() || !readyCount || processingCount > 0 || requiredMissing > 0}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b63b6] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0a579f] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" />{progress || 'Memproses…'}</> : <><Send className="h-4 w-4" />Kirim Laporan</>}
+        </button>
       </div>
 
       {/* Viewer foto full-screen */}
