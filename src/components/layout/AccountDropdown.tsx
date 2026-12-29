@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
-  UserRound, Settings, LogOut, ChevronDown, Shield, Keyboard,
+  UserRound, Settings, LogOut, ChevronDown, Shield,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import type { SessionUser } from '@/types';
@@ -100,10 +100,6 @@ export function AccountDropdown({
       <div className="py-1">
         <MenuBtn icon={UserRound} label="Profil & Akun" onClick={() => { navigate('/pengaturan'); setOpen(false); }} />
         <MenuBtn icon={Settings} label="Pengaturan" onClick={() => { navigate('/pengaturan'); setOpen(false); }} />
-        <MenuBtn icon={Keyboard} label="Navigasi Cepat (Ctrl+K)" onClick={() => {
-          setOpen(false);
-          setTimeout(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); }, 60);
-        }} />
       </div>
 
       <div className="border-t border-[var(--app-border)] py-1">

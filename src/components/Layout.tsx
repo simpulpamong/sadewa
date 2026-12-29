@@ -6,7 +6,6 @@ import { useDialog } from '@/components/ui';
 import { Sidebar } from './layout/Sidebar';
 import { Topbar } from './layout/Topbar';
 import { PageSkeleton } from '@/components/PageSkeleton';
-import { CommandPalette, type PaletteCommand } from '@/components/layout/CommandPalette';
 import { useNotifications } from '@/hooks/useNotifications';
 
 function useDark() {
@@ -42,7 +41,7 @@ function useDark() {
 }
 
 export default function Layout() {
-  const { user, token, logout, isSuper } = useAuth();
+  const { user, token, logout } = useAuth();
   const dialog = useDialog();
   const nav = useNavigate();
   const loc = useLocation();
@@ -56,20 +55,6 @@ export default function Layout() {
     if (loc.pathname.startsWith('/rekap')) dismissAll();
   }, [loc.pathname, dismissAll]);
 
-  const paletteCommands: PaletteCommand[] = [
-    { to: '/beranda', label: 'Beranda', hint: 'Dashboard statistik & grafik laporan' },
-    { to: '/input', label: 'Buat Laporan', hint: 'Form laporan terstruktur + foto + WA otomatis' },
-    { to: '/rekap', label: 'Rekap Laporan', hint: 'Tabel kolom format, GPS modal, cetak, ekspor' },
-    { to: '/peta', label: 'Peta Laporan', hint: 'Titik GPS laporan di peta Leaflet + detail' },
-    { to: '/pemetaan', label: 'Pemetaan Kerawanan', hint: 'Choropleth skor wilayah + cetak peta HD' },
-    { to: '/kategori', label: 'Kategori & Folder', hint: 'Kelola kategori, subkategori, ikon, Drive' },
-    { to: '/format', label: 'Format & Parser', hint: 'Rancang kolom laporan seperti Google Form', show: isSuper },
-    { to: '/drive', label: 'Drive Sadewa', hint: 'Kelola file & folder Google Drive proyek Sadewa' },
-    { to: '/sampah', label: 'Sampah', hint: 'Laporan terhapus — pulihkan atau hapus permanen' },
-    { to: '/panduan', label: 'Panduan Operasional', hint: 'Alur kerja harian, cara pakai semua fitur' },
-    { to: '/pengguna', label: 'Pengguna & Role', hint: 'Kelola akun admin, role, scope kategori', show: isSuper },
-    { to: '/pengaturan', label: 'Pengaturan', hint: 'Profil, kop surat cetak, tentang sistem' },
-  ];
   const path = loc.pathname === '/' ? '/beranda' : loc.pathname;
   const titleMap: Record<string, string> = {
     '/beranda': 'Beranda',
@@ -149,8 +134,6 @@ export default function Layout() {
           mobile ? 'pointer-events-none lg:pointer-events-auto' : '',
         ].join(' ')}
       >
-        <CommandPalette commands={paletteCommands} />
-
         <Topbar
           title={title}
           dark={dark}

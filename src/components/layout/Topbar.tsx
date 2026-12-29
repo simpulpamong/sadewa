@@ -1,7 +1,6 @@
 /**
  * Topbar SADEWA Admin — gaya mengikuti JADHUMAN (SIPD Kemendagri):
  * - Latar putih/dark, frame SIPD dari shell-frame CSS var
- * - Tombol Palet Perintah (Ctrl/Cmd+K)
  * - Lonceng notifikasi laporan masuk (polling 30 dtk, klik → rekap)
  * - Pemilih tema gelap/terang
  * - Jam WIB real-time
@@ -9,7 +8,7 @@
  */
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Menu, Moon, Sun, Home, ChevronRight, Command, Search } from 'lucide-react';
+import { Menu, Moon, Sun, Home, ChevronRight } from 'lucide-react';
 import { JamWib } from './JamWib';
 import { AccountDropdown } from './AccountDropdown';
 import { NotificationBell } from './NotificationBell';
@@ -34,11 +33,6 @@ export function Topbar({
   notifications?: NotificationState;
 }) {
   const navigate = useNavigate();
-
-  const triggerCommandPalette = () => {
-    const e = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true });
-    window.dispatchEvent(e);
-  };
 
   return (
     <header
@@ -78,30 +72,8 @@ export function Topbar({
         </nav>
       </div>
 
-      {/* Kanan: command palette + jam + akun + tema */}
+      {/* Kanan: jam + akun + tema */}
       <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-1.5">
-        {/* Palet perintah (shortcut Ctrl/Cmd+K) */}
-        <button
-          type="button"
-          onClick={triggerCommandPalette}
-          title="Navigasi cepat — Ctrl+K"
-          aria-label="Palet perintah (Ctrl+K)"
-          className="hidden sm:grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-canvas)] text-[var(--app-muted-fg)] transition-colors hover:bg-[var(--app-accent)] hover:text-[var(--app-fg)] active:scale-95"
-        >
-          <Command className="w-4 h-4" />
-        </button>
-
-        {/* Search shortcut */}
-        <button
-          type="button"
-          onClick={triggerCommandPalette}
-          title="Cari menu — Ctrl+K"
-          aria-label="Cari"
-          className="hidden lg:grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--app-border)] bg-[var(--app-canvas)] text-[var(--app-muted-fg)] transition-colors hover:bg-[var(--app-accent)] hover:text-[var(--app-fg)] active:scale-95"
-        >
-          <Search className="w-4 h-4" />
-        </button>
-
         {/* Lonceng notifikasi */}
         {notifications && (
           <NotificationBell
