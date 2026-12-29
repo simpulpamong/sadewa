@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   UserRound, KeyRound, Save, Shield, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download,
-  Smartphone, Share, Link2, Loader2, XCircle, Pencil, FileSignature, PenLine, Building2, Maximize2, Info, MapPinned,
+  Smartphone, Share, Link2, Loader2, XCircle, Pencil, PenLine, Building2, Info, MapPinned,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
@@ -12,120 +12,12 @@ import {
   DEFAULT_PRINT_SETTINGS, KOP_BUILTIN_LOGOS, mergePrintSettings, normalizeKopLogoValue,
   resolveKopLogoSrc, type PrintSettings, type TTDSettings, type TtdLayout,
 } from '@/lib/printSettings';
-import { buildBeritaAcara, buildRekap, type PrintOptions } from '@/lib/cetak';
-import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
-import { PrintPaperPreview } from '@/components/PrintPaperPreview';
+
 import type { ReportCategory } from '@/types';
 import { cn } from '@/lib/cn';
 import { PemetaanSettingsPanel } from '@/pemetaan/components/settings/PemetaanSettingsPanel';
 
 type Tab = 'profil' | 'cetak' | 'pemetaan';
-type PreviewKind = 'beritaAcara' | 'rekap';
-
-const PREVIEW_FIELDS = [
-  { key: 'tanggal', label: 'Hari / Tanggal', type: 'date' },
-  { key: 'waktu', label: 'Waktu Kejadian', type: 'time' },
-  { key: 'lokasi', label: 'Lokasi Kejadian', type: 'location' },
-  { key: 'pelapor', label: 'Pelapor / Petugas', type: 'text' },
-  { key: 'kronologi', label: 'Kronologi', type: 'multiline' },
-  { key: 'tindakan', label: 'Tindakan / Penanganan', type: 'multiline' },
-  { key: 'keterangan', label: 'Keterangan', type: 'text' },
-];
-
-function samplePhotoDataUri(title: string, from: string, to: string) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="960" height="640" fill="url(#g)"/><rect x="38" y="38" width="884" height="564" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="4" stroke-dasharray="14 10"/><text x="480" y="330" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="54" font-weight="700" fill="#ffffff">${title}</text><text x="480" y="392" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="28" fill="rgba(255,255,255,.85)">Pratinjau Dokumentasi</text></svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const PREVIEW_ITEMS = [
-  {
-    id: 'preview-1',
-    reportId: 'SR-2026-0001',
-    waktuSubmit: '15 Desember 2026, 09.15 WIB',
-    tanggal: '15 Desember 2026',
-    lokasi: 'Jl. Aloon-Aloon Utara No. 1, Ponorogo',
-    pelapor: 'Budi Santoso',
-    status: 'TERSIMPAN',
-    jumlahFoto: 2,
-    lat: -7.8651,
-    lng: 111.4621,
-    categoryName: 'Damkar',
-    subName: 'Kebakaran',
-    dynamicValues: {
-      tanggal: '15 Desember 2026',
-      waktu: '09.15 WIB',
-      lokasi: 'Jl. Aloon-Aloon Utara No. 1, Ponorogo',
-      pelapor: 'Budi Santoso',
-      kronologi: 'Laporan kejadian untuk contoh pratinjau dokumen.',
-      tindakan: 'Petugas melakukan pengecekan dan penanganan di lokasi.',
-      keterangan: 'Kondisi lapangan aman dan terkendali.',
-    },
-    photos: [
-      { previewSrc: samplePhotoDataUri('FOTO LAPANGAN 1', '#0f766e', '#0f172a'), namaFile: 'DSC_0012.jpg', meta: { datetime: '15 Des 2026 · 09.10 WIB' } },
-      { previewSrc: samplePhotoDataUri('FOTO LAPANGAN 2', '#1d4ed8', '#0f172a'), namaFile: 'DSC_0015.jpg', meta: { datetime: '15 Des 2026 · 09.18 WIB' } },
-    ],
-  },
-  {
-    id: 'preview-2',
-    reportId: 'SR-2026-0002',
-    waktuSubmit: '16 Desember 2026, 13.40 WIB',
-    tanggal: '16 Desember 2026',
-    lokasi: 'Kelurahan Keniten, Ponorogo',
-    pelapor: 'Siti Aminah',
-    status: 'TERSIMPAN',
-    jumlahFoto: 1,
-    lat: -7.8712,
-    lng: 111.4688,
-    categoryName: 'Damkar',
-    subName: 'Non-Kebakaran',
-    dynamicValues: {
-      tanggal: '16 Desember 2026',
-      waktu: '13.40 WIB',
-      lokasi: 'Kelurahan Keniten, Ponorogo',
-      pelapor: 'Siti Aminah',
-      kronologi: 'Laporan kejadian untuk contoh pratinjau dokumen.',
-      tindakan: 'Petugas melakukan pengecekan dan penanganan di lokasi.',
-      keterangan: 'Tidak ada kendala.',
-    },
-    photos: [
-      { previewSrc: samplePhotoDataUri('FOTO LAPANGAN', '#7c3aed', '#0f172a'), namaFile: 'DSC_0021.jpg', meta: { datetime: '16 Des 2026 · 13.35 WIB' } },
-    ],
-  },
-];
-
-function buildPreviewDoc(
-  kind: PreviewKind,
-  settings: PrintSettings,
-  scope: { categoryName?: string },
-  opt?: PrintOptions,
-): PrintDoc {
-  if (kind === 'beritaAcara') {
-    return buildBeritaAcara(PREVIEW_ITEMS[0], {
-      catName: scope.categoryName || 'Kategori Laporan',
-      subName: 'Contoh Subkategori',
-      fields: PREVIEW_FIELDS,
-      getValue: (it: any, key: string) => String(it?.dynamicValues?.[key] ?? it?.[key] ?? ''),
-      date: '15 Desember 2026',
-    }, settings, { paper: 'A4', orientation: 'portrait', ...(opt || {}) });
-  }
-  return buildRekap(PREVIEW_ITEMS, {
-    catName: scope.categoryName || 'Semua kategori',
-    subName: 'Semua subkategori',
-    start: '2026-12-01',
-    end: '2026-12-29',
-    scope: scope.categoryName ? `Kategori ${scope.categoryName}` : 'Global — seluruh kategori',
-    showCategory: !scope.categoryName,
-    fields: [
-      { key: 'tanggal', label: 'Tanggal' },
-      { key: 'lokasi', label: 'Lokasi' },
-      { key: 'pelapor', label: 'Pelapor / Petugas' },
-    ],
-    getValue: (it: any, key: string) => String(it?.dynamicValues?.[key] ?? it?.[key] ?? ''),
-    catNameFor: (it: any) => String(it?.categoryName || scope.categoryName || 'Kategori Laporan'),
-    subNameFor: (it: any) => String(it?.subName || 'Subkategori Laporan'),
-  }, settings, { paper: 'A4', orientation: 'landscape', ...(opt || {}) });
-}
-
 function Card({ children, className='' }: { children: React.ReactNode; className?: string }) {
   return <div className={cn('rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm', className)}>{children}</div>;
 }
@@ -239,8 +131,6 @@ export default function Pengaturan() {
   const [printCatsLoading, setPrintCatsLoading] = useState(true);
   const [printScope, setPrintScope] = useState('');
   const [printInherited, setPrintInherited] = useState(false);
-  const [previewKind, setPreviewKind] = useState<PreviewKind>('beritaAcara');
-  const [previewFull, setPreviewFull] = useState(false);
 
   useEffect(()=>{ setDisplayName((user as any)?.displayName || user?.username || ''); }, [user]);
 
@@ -400,12 +290,6 @@ export default function Pengaturan() {
     return opts;
   }, [isSuper, printCats]);
 
-  const previewScope = useMemo(() => {
-    const cat = printCats.find(c => c.id === printScope);
-    return { categoryName: cat?.name };
-  }, [printCats, printScope]);
-
-  const previewDoc = useMemo(() => buildPreviewDoc(previewKind, ps, previewScope), [previewKind, ps, previewScope]);
 
   const tabs: {id:Tab; label:string; icon:any}[] = [
     { id:'profil', label:'Profil & Akun', icon: UserRound },
@@ -553,7 +437,7 @@ export default function Pengaturan() {
             </div>
           </Card>
 
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.95fr)] xl:items-start">
+          <div className="space-y-5">
             <fieldset disabled={fieldsetDisabled} className={cn('min-w-0 space-y-5 border-0 p-0 m-0', fieldsetDisabled && 'opacity-80')}>
               <Card>
                 <CardHead title="Kop Surat / Laporan" desc="Identitas instansi dan logo pada bagian atas dokumen cetak." />
@@ -593,47 +477,6 @@ export default function Pengaturan() {
                 <div className="p-4 sm:p-5"><Inp label="Teks Footer" value={ps.footer} onChange={e=>setPs(p=>({...p, footer:e.target.value}))} placeholder="Contoh: Dicetak dari SADEWA Admin" /></div>
               </Card>
             </fieldset>
-
-            <div className="order-first xl:order-none xl:sticky xl:top-4 min-w-0">
-              <Card className="overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 px-4 py-3 ws-hd">
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2"><FileSignature className="w-4 h-4 text-blue-500" />Pratinjau Langsung</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">Mengikuti isian Anda secara real-time.</div>
-                  </div>
-                  <button type="button" onClick={()=>setPreviewFull(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
-                    <Maximize2 className="w-3.5 h-3.5" />Perbesar
-                  </button>
-                </div>
-                <div className="p-3 sm:p-4 space-y-3">
-                  <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-1 gap-1">
-                    {([{ v: 'beritaAcara' as PreviewKind, label: 'Berita Acara' }, { v: 'rekap' as PreviewKind, label: 'Rekap' }]).map((opt) => (
-                      <button key={opt.v} type="button" onClick={()=>setPreviewKind(opt.v)}
-                        className={cn(
-                          'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                          previewKind === opt.v ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800',
-                        )}>
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/40 overflow-auto p-3 sm:p-4">
-                    <PrintPaperPreview
-                      html={previewDoc.html}
-                      paper="A4"
-                      orientation={previewKind === 'rekap' ? 'landscape' : 'portrait'}
-                      maxHeight={560}
-                    />
-                    {printLoading && (
-                      <div className="absolute inset-0 grid place-items-center bg-white/80 dark:bg-slate-950/70">
-                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Memuat pratinjau…</span>
-                      </div>
-                    )}
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-slate-500">Pratinjau menampilkan rasio kertas nyata (A4) yang diperkecil. Font, margin, dan tabel mengikuti hasil cetak.</p>
-                </div>
-              </Card>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -671,12 +514,6 @@ export default function Pengaturan() {
         </form>
       </Modal>
 
-      <PrintPreviewModal
-        open={previewFull}
-        onClose={() => setPreviewFull(false)}
-        build={(opt) => buildPreviewDoc(previewKind, ps, previewScope, opt)}
-        defaultOrientation={previewKind === 'rekap' ? 'landscape' : 'portrait'}
-      />
     </div>
   );
 }
