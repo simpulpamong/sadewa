@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   RefreshCw, FileText, CalendarDays, CalendarRange, Activity, MapPin, Trash2,
   FolderTree, Users, ArrowRight, ShieldCheck, Image as ImageIcon, ClipboardCheck,
-  Wand2, Palette, BookOpen, BarChart3, TrendingUp, MessageSquare, Sparkles,
+  Wand2, Palette, BarChart3, TrendingUp, MessageSquare, Sparkles,
   Plus, ChevronRight, Layers,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -144,7 +144,6 @@ export default function Beranda() {
     { to: '/peta', icon: MapPin, title: 'Peta Laporan', desc: 'Titik GPS laporan di peta Leaflet', tone: 'sky' },
     { to: '/pemetaan', icon: Layers, title: 'Pemetaan Kerawanan', desc: 'Choropleth skor wilayah + cetak peta HD', tone: 'violet' },
     ...(isSuper ? [{ to: '/format', icon: Wand2, title: 'Format & Parser', desc: 'Rancang kolom laporan seperti Google Form', tone: 'amber' }] : []),
-    { to: '/panduan', icon: BookOpen, title: 'Panduan Operasional', desc: 'Alur kerja harian, cara pakai semua fitur', tone: 'rose' },
   ], [isSuper]);
 
   const hour = new Date().getHours();

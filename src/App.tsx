@@ -14,7 +14,6 @@ const KategoriFolder = lazy(() => import('./pages/KategoriFolder'));
 const FormatParser = lazy(() => import('./pages/FormatParser'));
 const Sampah = lazy(() => import('./pages/Sampah'));
 const Drive = lazy(() => import('./pages/Drive'));
-const Panduan = lazy(() => import('./pages/Panduan'));
 const Pengguna = lazy(() => import('./pages/Pengguna'));
 const Pengaturan = lazy(() => import('./pages/Pengaturan'));
 
@@ -92,7 +91,6 @@ function RoutesInner() {
         <Route path="format" element={<FormatParser />} />
         <Route path="drive" element={<Drive />} />
         <Route path="sampah" element={<Sampah />} />
-        <Route path="panduan" element={<Panduan />} />
         <Route path="pengguna" element={<Guard superOnly><Pengguna /></Guard>} />
         <Route path="pengaturan" element={<Pengaturan />} />
         <Route path="pengaturan/:tab" element={<Pengaturan />} />

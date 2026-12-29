@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   X, ChevronLeft, ChevronRight, LogOut,
   LayoutDashboard, FolderTree, MapPinned, Trash2, TableProperties, Settings,
-  ClipboardCheck, Users, BookOpen, HardDrive,
+  ClipboardCheck, Users, HardDrive,
 } from 'lucide-react';
 import type { SessionUser } from '@/types';
 
@@ -43,7 +43,6 @@ export function getNavItems(isSuper: boolean): NavItem[] {
     },
     { to: '/drive', label: 'Drive Sadewa', icon: HardDrive, show: true },
     { to: '/sampah', label: 'Sampah', icon: Trash2, show: true },
-    { to: '/panduan', label: 'Panduan', icon: BookOpen, show: true },
     { to: '/pengguna', label: 'Pengguna & Role', icon: Users, show: isSuper },
     { to: '/pengaturan', label: 'Pengaturan', icon: Settings, show: true },
   ];

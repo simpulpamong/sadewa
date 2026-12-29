@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Link2, Loader2, XCircle, Pencil, BookOpen, RefreshCw } from 'lucide-react';
+import { UserRound, KeyRound, Save, Shield, Info, Palette, Server, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Link2, Loader2, XCircle, Pencil, RefreshCw } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
@@ -339,7 +339,6 @@ export default function Pengaturan() {
       {tab === 'tentang' && (
         <div className="space-y-5">
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => navigate('/panduan')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><BookOpen className="h-3.5 w-3.5" />Buka Panduan Operasional</button>
           <button type="button" onClick={() => navigate('/statistik')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><Palette className="h-3.5 w-3.5" />Buka Statistik Laporan</button>
           {isSuper ? <button type="button" onClick={() => navigate('/pengguna')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300"><Shield className="h-3.5 w-3.5" />Kelola Pengguna &amp; Role</button> : null}
         </div>
