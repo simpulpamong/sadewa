@@ -16,19 +16,17 @@ export function isTimeValue(v?: string): boolean {
 }
 
 export interface TimePickerProps {
-  /** Nilai "HH:mm"; dikosongkan dengan string kosong. */
   value?: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   className?: string;
   placeholder?: string;
-  /** Kelangkahan daftar menit (default 5). */
   minuteStep?: number;
   id?: string;
 }
 
-const ITEM_H = 40;
-const VISIBLE = 5;
+const ITEM_H = 36;
+const VISIBLE = 3;
 const PAD = Math.floor(VISIBLE / 2) * ITEM_H;
 
 function WheelColumn({
@@ -73,28 +71,16 @@ function WheelColumn({
   const onScroll = () => {
     if (internal.current) return;
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(settle, 80);
+    timer.current = window.setTimeout(settle, 70);
   };
 
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center">
-      <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">{label}</div>
+      <div className="mb-1 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">{label}</div>
       <div className="relative w-full" style={{ height: ITEM_H * VISIBLE }}>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 rounded-xl border border-blue-500/20 bg-blue-500/10"
-          style={{ height: ITEM_H }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-10"
-          style={{ height: PAD, background: 'linear-gradient(to bottom, var(--picker-bg, #fff) 10%, transparent)' }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-10"
-          style={{ height: PAD, background: 'linear-gradient(to top, var(--picker-bg, #fff) 10%, transparent)' }}
-        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 rounded-lg border border-blue-500/20 bg-blue-500/10" style={{ height: ITEM_H }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-10" style={{ height: PAD, background: 'linear-gradient(to bottom, var(--picker-bg, #fff) 18%, transparent)' }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10" style={{ height: PAD, background: 'linear-gradient(to top, var(--picker-bg, #fff) 18%, transparent)' }} />
         <div
           ref={ref}
           onScroll={onScroll}
@@ -114,10 +100,8 @@ function WheelColumn({
                   onSelect(v);
                 }}
                 className={cn(
-                  'flex w-full items-center justify-center tabular-nums transition-[color,transform,opacity] duration-150',
-                  active
-                    ? 'text-[22px] font-bold text-blue-600 dark:text-blue-400'
-                    : 'text-[15px] font-medium text-slate-400 dark:text-slate-500 opacity-75 hover:opacity-100',
+                  'flex w-full items-center justify-center tabular-nums transition-[color,opacity] duration-150',
+                  active ? 'text-[20px] font-bold text-blue-600 dark:text-blue-400' : 'text-[14px] font-medium text-slate-400 dark:text-slate-500 opacity-65 hover:opacity-100',
                 )}
                 style={{ height: ITEM_H, scrollSnapAlign: 'center' }}
               >
@@ -154,9 +138,9 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
     const r = btn.getBoundingClientRect();
     const spaceBelow = window.innerHeight - r.bottom - 8;
     const spaceAbove = r.top - 8;
-    const panelH = 360;
+    const panelH = 180;
     const up = spaceBelow < panelH && spaceAbove > spaceBelow;
-    const width = Math.max(r.width, 300);
+    const width = Math.max(Math.min(r.width, 260), 220);
     const left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - width - 8));
     const top = up ? Math.max(8, r.top - panelH - 6) : r.bottom + 6;
     setPos({ top, left, width, up });
@@ -197,40 +181,12 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
       style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 11500 }}
       className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xl shadow-slate-900/15 dark:shadow-black/40 overflow-hidden"
     >
-      <div className="px-4 pt-3 pb-2 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between gap-3">
-        <div className="inline-flex items-end gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-3 py-1.5">
-          <span className="min-w-[2.6ch] text-center text-[28px] font-bold leading-none tabular-nums text-blue-600 dark:text-blue-400">{pad2(parsed.h)}</span>
-          <span className="pb-1 text-[28px] font-bold leading-none text-slate-400">:</span>
-          <span className="min-w-[2.6ch] text-center text-[28px] font-bold leading-none tabular-nums text-blue-600 dark:text-blue-400">{pad2(parsed.m)}</span>
-          <span className="ml-1 pb-1 text-[10px] font-extrabold tracking-[0.06em] text-slate-400">WIB</span>
-        </div>
-        <div className="text-[11px] text-slate-400">24 jam</div>
-      </div>
-
       <div className="px-3 py-3 [--picker-bg:#fff] dark:[--picker-bg:#1e293b]">
         <div className="flex items-stretch gap-2">
           <WheelColumn label="Jam" values={hours} selected={parsed.h} onSelect={(h) => setHM(h, parsed.m)} />
-          <div className="flex items-center pb-1 pt-6 text-2xl font-bold text-slate-300 dark:text-slate-600">:</div>
+          <div className="flex items-center pt-4 text-xl font-bold text-slate-300 dark:text-slate-600">:</div>
           <WheelColumn label="Menit" values={minutes} selected={parsed.m} onSelect={(m) => setHM(parsed.h, m)} />
         </div>
-        <p className="mt-2 text-center text-[11px] text-slate-400">Geser untuk memilih jam &amp; menit.</p>
-      </div>
-
-      <div className="flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-700/60 px-3 py-2.5">
-        <button
-          type="button"
-          onClick={() => { onChange(''); setOpen(false); }}
-          className="rounded-xl px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400 transition"
-        >
-          Hapus
-        </button>
-        <button
-          type="button"
-          onClick={() => { const now = new Date(); setHM(now.getHours(), now.getMinutes()); }}
-          className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
-        >
-          Sekarang
-        </button>
       </div>
     </div>,
     document.body,
