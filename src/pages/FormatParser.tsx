@@ -258,11 +258,13 @@ export default function FormatParser() {
     const start = el.selectionStart ?? waTemplate.length;
     const end = el.selectionEnd ?? waTemplate.length;
     const next = waTemplate.slice(0, start) + token + waTemplate.slice(end);
+    const scrollTop = el.scrollTop;
     setMainTemplate(next);
     requestAnimationFrame(() => {
-      el.focus();
+      el.focus({ preventScroll: true });
       const pos = start + token.length;
       el.setSelectionRange(pos, pos);
+      el.scrollTop = scrollTop;
     });
   };
 
