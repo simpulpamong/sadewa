@@ -41,7 +41,7 @@ type Point = {
   id: string; lat: number; lng: number; reportId?: string; categoryId?: string; subcategoryId?: string;
   categoryName?: string; subcategoryName?: string; lokasi?: string; pelapor?: string; tanggal?: string;
   waktuSubmit?: string; jumlahFoto?: number; folderDrive?: string; alamatFoto?: string; waktuFoto?: string;
-  googleMaps?: string; photos?: any[]; keterangan?: string; status?: string;
+  googleMaps?: string; photos?: any[]; status?: string;
 };
 
 // Batas pakem wilayah Jawa Timur (termasuk Madura/Bawean). Titik di luar area ini tidak ditampilkan.
@@ -136,7 +136,7 @@ export default function PetaLaporan() {
           subcategoryName: it.subcategoryName || subs.find((s) => s.id === it.subcategoryId)?.name,
           lokasi: it.lokasi, pelapor: it.pelapor, tanggal: it.tanggal, waktuSubmit: it.waktuSubmit,
           jumlahFoto: it.jumlahFoto, folderDrive: it.folderDrive, alamatFoto: it.alamatFoto, waktuFoto: it.waktuFoto,
-          googleMaps: it.googleMaps, photos: it.photos, keterangan: it.keterangan, status: it.status,
+          googleMaps: it.googleMaps, photos: it.photos, status: it.status,
         };
       }).filter(Boolean) as Point[];
       setItems(pts);
@@ -409,7 +409,7 @@ export default function PetaLaporan() {
             <div className="grid gap-2 sm:grid-cols-2">
               <InfoRow icon={Pin} label="Lokasi" value={selected.lokasi} />
               <InfoRow icon={Calendar} label="Tanggal / Waktu" value={selected.tanggal || selected.waktuSubmit} />
-              <InfoRow icon={User} label="Pelapor / Petugas" value={selected.pelapor} />
+              <InfoRow icon={User} label="Pelapor" value={selected.pelapor} />
               <InfoRow icon={Navigation} label="Koordinat" value={`${selected.lat.toFixed(6)}, ${selected.lng.toFixed(6)}`} mono />
               <InfoRow icon={Pin} label="Area" value={ponorogoGeo ? (pointInGeoJson(selected.lng, selected.lat, ponorogoGeo) ? 'Dalam wilayah Ponorogo' : 'Luar wilayah Ponorogo (Jawa Timur)') : 'Memuat batas wilayah…'} />
             </div>

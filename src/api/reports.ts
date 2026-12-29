@@ -8,7 +8,7 @@ import crypto from 'crypto';
 import type express from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { FormatConfig } from '../engine/fieldCodec';
-import { parseDynamic } from '../engine/parser';
+import { readAnswers, summarize } from '../engine/answers';
 import { buildPhotoFileName, formatDateFolder, formatMonthFolder, parseIndonesianDate } from '../engine/reportMeta';
 import { buildReportText } from '../engine/reportText';
 import { setReportTrashed, setTrashed } from '../engine/server/driveOps';
@@ -16,8 +16,9 @@ import { loadDynamicConfig } from '../engine/server/dynamicConfig';
 import { getFirestore } from '../engine/server/firebase';
 import { uploadPhotoToDateFolder } from '../engine/server/googleDrive';
 import { ApiError, assertImageDataUrl, checkRateLimit, ok, route, str } from '../engine/server/http';
-import { clean, COLLECTION, removeFromSheet, spreadsheetIdOf, syncToSheet } from '../engine/server/reportStore';
-import { formatOf, locate, normalizeMeta, summarize, type PhotoLink } from '../engine/server/submitCore';
+import { COLLECTION, removeFromSheet, spreadsheetIdOf, syncToSheet } from '../engine/server/reportStore';
+import { formatOfReport, loadVersions, sheetFieldsFor, type FormatVersion } from '../engine/server/formatHistory';
+import { locate, normalizeMeta, type PhotoLink } from '../engine/server/submitCore';
 import { inDateRange, reportMillis } from '../lib/reportTime';
 
 type Report = Record<string, any> & { docId: string; createdAt?: unknown };
@@ -61,16 +62,18 @@ async function updateReport(docId: string, change: (doc: Report) => Record<strin
   return { ...(await reports().doc(docId).get()).data(), docId };
 }
 
-/** Format subkategori terkini; bila subkategorinya sudah dihapus, pakai kolom saat laporan dikirim. */
-async function formatFor(doc: Record<string, any>): Promise<FormatConfig> {
-  const { subcategories } = await loadDynamicConfig();
-  const subcategory = subcategories.find(s => s.id === doc.subcategoryId);
-  if (subcategory) return formatOf(subcategory);
-  const values = doc.dynamicValues || doc.parsed?.dynamic || {};
-  return { fields: doc.formatFields?.length ? doc.formatFields : Object.keys(values).map(key => ({ key, label: key })) };
+/** Riwayat format tiap subkategori yang muncul di daftar, dibaca sekali per subkategori. */
+async function versionsOf(docs: Record<string, any>[]): Promise<(doc: Record<string, any>) => FormatVersion[]> {
+  const ids = [...new Set(docs.map(d => String(d.subcategoryId || '')))];
+  const found = new Map(await Promise.all(ids.map(async id => [id, await loadVersions(id)] as const)));
+  return doc => found.get(String(doc.subcategoryId || '')) || [];
 }
 
-const withFormat = async (doc: Report) => ({ doc, fields: (await formatFor(doc)).fields });
+/** Siapkan laporan untuk Sheet dengan kolom versi formatnya sendiri. */
+async function forSheet(docs: Report[]) {
+  const versions = await versionsOf(docs);
+  return docs.map(doc => ({ doc, fields: sheetFieldsFor(doc, versions(doc), formatOfReport(doc, versions(doc)).format) }));
+}
 
 /* ── Daftar ────────────────────────────────────────────────────── */
 
@@ -108,12 +111,11 @@ const toItem = ({ docId, submissionHash: _hidden, ...report }: Report) => ({ ...
 
 /* ── Edit isi ──────────────────────────────────────────────────── */
 
-const SUMMARY_KEYS = ['lokasi', 'tanggal', 'waktu', 'pelapor', 'kronologi', 'tindakan', 'keterangan'];
-
 async function editReport(req: Request) {
   const current = await getReport(req);
   assertEditable(current);
-  const format = await formatFor(current);
+  const versions = await loadVersions(String(current.subcategoryId || ''));
+  const { format, version } = formatOfReport(current, versions);
   const incoming = req.body?.values;
   if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) throw new ApiError('Isian laporan tidak valid.', 400, 'invalid_values');
   const cleaned = (value: unknown) => (Array.isArray(value)
@@ -130,29 +132,29 @@ async function editReport(req: Request) {
       reportId: doc.reportId || '', kategori: doc.categoryName || '', subkategori: doc.subcategoryName || '',
       jumlahFoto: String(doc.photos?.length ?? 0), folderUrl: doc.folderDrive || '', tanggalSubmit: doc.waktuSubmit || '',
     };
-    const rawText = buildReportText(format.fields, input, format, meta);
-    const { parsed, values, missing } = parseDynamic(rawText, format, input);
+    const { values, missing } = readAnswers(format.fields, input);
+    const summary = summarize(format.fields, values);
     if (missing.length) throw new ApiError(`Data laporan belum lengkap: ${missing.map(m => m.label).join(', ')}.`, 400, 'incomplete_report');
     const patch: Record<string, any> = {
-      ...summarize(parsed, values, format),
-      ...position(doc.photos || [], parsed, doc),
-      rawText, dynamicValues: values, parsed: clean({ ...parsed, dynamic: values }),
+      ...summary,
+      ...position(doc.photos || [], summary.lokasi, doc),
+      rawText: buildReportText(format.fields, values, format, meta), dynamicValues: values,
       formatFields: format.fields.map(f => ({ key: f.key, label: f.label || f.key, type: f.type || 'text' })),
-      formatVersion: format.version ?? null,
+      formatVersion: version,
       updatedAt: Date.now(), updatedBy: req.session.username,
     };
-    // Versi lama menyalin nilai kolom ke akar dokumen; salinan basi itu dibersihkan.
-    for (const { key } of format.fields) if (!SUMMARY_KEYS.includes(key) && key in doc && !(key in patch)) patch[key] = FieldValue.delete();
+    // Hasil tebakan parser lama sudah digantikan `dynamicValues`.
+    if ('parsed' in doc) patch.parsed = FieldValue.delete();
     return patch;
   });
-  const sheet = await syncToSheet([{ doc: saved, fields: format.fields }]);
+  const sheet = await syncToSheet([{ doc: saved, fields: sheetFieldsFor(saved, versions, format) }]);
   return { sheet };
 }
 
 /** Titik laporan setelah foto atau isian berubah. GPS dari foto yang sudah diganti tidak dipertahankan. */
-function position(photos: PhotoLink[], parsed: any, doc: Record<string, any>) {
+function position(photos: PhotoLink[], place: string, doc: Record<string, any>) {
   const fromPhoto = (doc.photos || []).some((p: any) => p?.meta?.hasGps);
-  return locate(photos, parsed, fromPhoto ? undefined : { lat: doc.lat, lng: doc.lng, alamat: doc.alamatFoto });
+  return locate(photos, place, fromPhoto ? undefined : { lat: doc.lat, lng: doc.lng, alamat: doc.alamatFoto });
 }
 
 /* ── Foto ──────────────────────────────────────────────────────── */
@@ -173,7 +175,7 @@ async function uploadFor(doc: Report, foto: any, index: number): Promise<{ photo
     driveFolder: own?.driveFolder || String(doc.subcategoryName || 'LAPORAN').toUpperCase(),
     driveRootFolderId: own?.driveRootFolderId || inherited?.driveRootFolderId,
     // Bagian acak menjamin berkas baru, sehingga membuang foto lama tidak pernah mengenai penggantinya.
-    fileName: buildPhotoFileName({ source, date, person: doc.parsed?.namaDanru || doc.pelapor, index, mime, digest: crypto.randomBytes(4).toString('hex') }),
+    fileName: buildPhotoFileName({ source, date, person: doc.pelapor, index, mime, digest: crypto.randomBytes(4).toString('hex') }),
     mime, dataUrl,
   });
   return {
@@ -183,7 +185,7 @@ async function uploadFor(doc: Report, foto: any, index: number): Promise<{ photo
 }
 
 const photoPatch = (doc: Report, photos: PhotoLink[], username: string) => ({
-  photos, jumlahFoto: photos.length, ...position(photos, doc.parsed || {}, doc), updatedAt: Date.now(), updatedBy: username,
+  photos, jumlahFoto: photos.length, ...position(photos, String(doc.lokasi || ''), doc), updatedAt: Date.now(), updatedBy: username,
 });
 
 /** Tambah atau ganti foto. Foto lama baru dibuang setelah penggantinya tercatat. */
@@ -220,7 +222,7 @@ async function putPhoto(req: Request) {
     await setTrashed([photo.fileId], true).catch(() => undefined); // batalkan unggahan yang tidak tercatat
     throw error;
   }
-  const [sheet, drive] = await Promise.all([syncToSheet([await withFormat(saved)]), setTrashed([replaced], true)]);
+  const [sheet, drive] = await Promise.all([syncToSheet(await forSheet([saved])), setTrashed([replaced], true)]);
   return { photos: saved.photos, jumlahFoto: saved.jumlahFoto, sheet, drive };
 }
 
@@ -237,7 +239,7 @@ async function removePhoto(req: Request) {
     removed = String(hit.fileId || '');
     return photoPatch(doc, photos.filter(p => p !== hit), req.session.username);
   });
-  const [sheet, drive] = await Promise.all([syncToSheet([await withFormat(saved)]), setTrashed([removed], true)]);
+  const [sheet, drive] = await Promise.all([syncToSheet(await forSheet([saved])), setTrashed([removed], true)]);
   return { photos: saved.photos, jumlahFoto: saved.jumlahFoto, sheet, drive };
 }
 
@@ -257,7 +259,7 @@ async function restoreReport(req: Request) {
   const doc = await updateReport(docId, () => ({
     deleted: false, deletedAt: null, restoredAt: FieldValue.serverTimestamp(), restoredBy: req.session.username, status: 'TERSIMPAN',
   }));
-  const [sheet, drive] = await Promise.all([syncToSheet([await withFormat(doc)]), setReportTrashed(doc, false)]);
+  const [sheet, drive] = await Promise.all([syncToSheet(await forSheet([doc])), setReportTrashed(doc, false)]);
   return { sheet, drive };
 }
 
@@ -295,7 +297,7 @@ async function syncAll(req: Request) {
   let error = '';
   for (const group of groups.values()) {
     for (let i = 0; i < group.length; i += SYNC_CHUNK) {
-      const chunk = await Promise.all(group.slice(i, i + SYNC_CHUNK).map(withFormat));
+      const chunk = await forSheet(group.slice(i, i + SYNC_CHUNK));
       const result = await syncToSheet(chunk);
       if (result.state === 'ok') synced += chunk.length;
       else error = result.error || 'Spreadsheet tidak dapat diperbarui.';
@@ -317,7 +319,15 @@ export function registerReportRoutes(app: express.Express, auth: express.Request
     const filter = filterOf(req.query, Math.min(Math.max(Number(req.query.limit) || 500, 1), 2_000));
     const items = await findReports(req, filter);
     const gone = filter.trash ? await purgeExpired(items) : new Set<string>();
-    return { items: items.filter(item => !gone.has(item.docId)).map(toItem) };
+    const versions = await versionsOf(items);
+    // Klien menampilkan, mengedit, dan mencetak tiap laporan dengan versi formatnya sendiri.
+    const formats: Record<string, Record<number, FormatConfig>> = {};
+    const listed = items.filter(item => !gone.has(item.docId)).map(item => {
+      const { version, format } = formatOfReport(item, versions(item));
+      if (version) (formats[item.subcategoryId] ??= {})[version] = format;
+      return { ...toItem(item), formatVersion: version, formatFields: format.fields };
+    });
+    return { items: listed.map(({ formatFields, ...item }) => (item.formatVersion ? item : { ...item, formatFields })), formats };
   }));
   app.post('/api/admin/rekap/sync-sheet', auth, handle(syncAll));
   app.put('/api/admin/rekap/:id', auth, handle(editReport));

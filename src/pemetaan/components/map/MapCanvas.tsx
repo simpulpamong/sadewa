@@ -43,7 +43,6 @@ export interface ReportPoint {
   jumlahFoto?: number;
   categoryName?: string;
   subcategoryName?: string;
-  keterangan?: string;
   photos?: Array<{ thumbUrl?: string; viewUrl?: string; fileId?: string; name?: string }>;
 }
 
@@ -147,7 +146,6 @@ export default function MapCanvas({ reportPoints = [] }: { reportPoints?: Report
                   {r.jumlahFoto ? <div style={{ display:'inline-flex', alignItems:'center', gap:4 }}><b>Foto:</b> {r.jumlahFoto}</div> : null}
                   <div><b>Koordinat:</b> {r.lat.toFixed(6)}, {r.lng.toFixed(6)}</div>
                 </div>
-                {r.keterangan ? <div style={{ marginTop: 6, color: '#334155' }}>{esc(r.keterangan.slice(0, 180))}{r.keterangan.length > 180 ? '…' : ''}</div> : null}
                 {r.photos?.[0]?.thumbUrl ? (
                   <img src={r.photos[0].thumbUrl} alt="" style={{ marginTop: 8, width: '100%', maxHeight: 120, objectFit: 'cover', borderRadius: 8, border: '1px solid #e2e8f0' }} />
                 ) : null}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import bcrypt from 'bcryptjs';
-import { state } from '../src/engine/tests/fakes';
+import { readTab, state } from '../src/engine/tests/fakes';
 import { jpeg, seedCategories, startApp } from '../src/engine/tests/harness';
 import { activeFiles, columnOf, photo, sampleReport, submitFlow } from '../src/engine/tests/submitFlow';
 import { sendReport } from '../src/engine/transfer';
@@ -45,18 +45,18 @@ const photoRows = (id: string) => columnOf('DOKUMENTASI KEBAKARAN', 'ID Laporan'
 test('edit isian: Firestore, teks laporan, ringkasan, dan baris Sheet yang sama ikut berubah', async () => {
   const id = await newReport('Lama');
   const rows = columnOf('KEBAKARAN', 'ID Laporan').length;
-  const { status, body } = await call('PUT', `/api/admin/rekap/${id}`, { values: { lokasi: 'Baru', apd: ['Helm, rompi', 'Sepatu'], barang: 'Selang | 9', tanggal: '2026-04-05', reportId: 'jahat' } });
+  const { status, body } = await call('PUT', `/api/admin/rekap/${id}`, { values: { lokasi: 'Lokasi Baru', apd: ['Helm, rompi', 'Sepatu'], barang: 'Selang | 9', tanggal: '2026-04-05', reportId: 'jahat' } });
   assert.equal(status, 200, body.message);
   const doc = reportDoc(id);
   assert.equal(doc.reportId, id);
-  assert.equal(doc.lokasi, 'Baru');
+  assert.equal(doc.lokasi, 'Lokasi Baru');
   assert.equal(doc.dynamicValues.tanggal, 'Minggu, 5 April 2026');
-  assert.equal(doc.tanggal, '5 April 2026', 'ringkasan sebentuk dengan hasil kirim');
+  assert.equal(doc.tanggal, 'Minggu, 5 April 2026', 'ringkasan sama dengan isian kolomnya');
   assert.match(doc.rawText, /Baru/);
   assert.equal(doc.dynamicValues.pelapor, 'Suyatno', 'kolom yang tidak dikirim tetap utuh');
   const at = columnOf('KEBAKARAN', 'ID Laporan').indexOf(id);
   assert.equal(columnOf('KEBAKARAN', 'ID Laporan').length, rows);
-  assert.equal(columnOf('KEBAKARAN', 'Lokasi')[at], 'Baru');
+  assert.equal(columnOf('KEBAKARAN', 'Lokasi')[at], 'Lokasi Baru');
   assert.equal(columnOf('KEBAKARAN', 'APD')[at], 'Helm, rompi, Sepatu');
   assert.equal(columnOf('KEBAKARAN', 'Barang')[at], 'Selang | 9');
   assert.equal((await call('PUT', `/api/admin/rekap/${id}`, { values: { lokasi: '' } })).status, 400);
@@ -149,4 +149,105 @@ test('unggahan foto yang gagal dicatat tidak meninggalkan berkas yatim', async (
   await call('POST', `/api/admin/rekap/${id}/trash`);
   assert.equal((await call('POST', `/api/admin/rekap/${id}/photos`, { foto: { data: jpeg(230), mime: 'image/jpeg' } })).status, 409);
   assert.equal(activeFiles().length, before - 1);
+});
+
+/* ── Riwayat format ────────────────────────────────────────────── */
+
+const subcategory = () => state.docs.get('report_subcategories')!.get('sub1');
+const saveFormat = (fields: any[], extra: object = {}, version = subcategory().format.version) =>
+  call('PUT', '/api/admin/subcategories/sub1', { format: { template: '', fields, version }, ...extra });
+const headerOf = (tab: string) => readTab(tab)[0];
+const cellOf = (tab: string, id: string, header: string) => columnOf(tab, header)[columnOf(tab, 'ID Laporan').indexOf(id)];
+
+test('ganti format di tab yang sama: laporan lama tetap utuh, judul mengikuti format terbaru', async () => {
+  const old = await newReport('Format Lama');
+  const before = subcategory().format;
+  const next = before.fields.filter((f: any) => f.key !== 'pelapor').map((f: any) => (f.key === 'lokasi' ? { ...f, label: 'Alamat Kejadian' } : f));
+  next.push({ key: 'regu', label: 'Regu', type: 'text', required: true });
+  const saved = await saveFormat(next);
+  assert.equal(saved.status, 200, saved.body.message);
+  assert.equal(saved.body.version, before.version + 1);
+  assert.equal(state.docs.get('report_formats')!.get(`sub1_v${before.version}`).format.fields.length, before.fields.length);
+  assert.equal((await saveFormat(next)).body.version, before.version + 1, 'menyimpan format yang sama tidak menaikkan versi');
+  assert.equal((await saveFormat(before.fields, {}, before.version)).status, 409, 'format basi ditolak');
+
+  // Kolom wajib baru tidak dituntut dari laporan lama, dan isian kolom yang dihapus tidak hilang.
+  const edited = await call('PUT', `/api/admin/rekap/${old}`, { values: { korban: '4', pelapor: 'Wati' } });
+  assert.equal(edited.status, 200, edited.body.message);
+  assert.equal(reportDoc(old).formatVersion, before.version);
+  assert.match(reportDoc(old).rawText, /Wati/);
+  const header = headerOf('KEBAKARAN');
+  assert.ok(header.includes('Alamat Kejadian') && !header.includes('Lokasi') && header.includes('Regu') && header.includes('Pelapor'), header.join('|'));
+  assert.equal(cellOf('KEBAKARAN', old, 'Pelapor'), 'Wati');
+  assert.equal(cellOf('KEBAKARAN', old, 'Alamat Kejadian'), 'Format Lama');
+
+  const { body } = await call('GET', '/api/admin/rekap?subcategoryId=sub1');
+  const row = body.items.find((r: any) => r.id === old);
+  assert.ok(body.formats.sub1[row.formatVersion].fields.some((f: any) => f.key === 'pelapor'));
+
+  // Bangun ulang dari nol tetap memuat kolom lama dan baru.
+  state.tabs = [];
+  await call('POST', '/api/admin/rekap/sync-sheet', {});
+  assert.equal(cellOf('KEBAKARAN', old, 'Pelapor'), 'Wati');
+  assert.ok(headerOf('KEBAKARAN').includes('Alamat Kejadian'));
+});
+
+test('tab baru: laporan baru pindah tab, tab lama menjadi arsip dengan kolomnya sendiri', async () => {
+  const usage = (await call('GET', '/api/admin/subcategories/sub1/format-usage')).body;
+  assert.ok(usage.reports > 0);
+  assert.equal(usage.nextSheet, 'KEBAKARAN (2)');
+  const oldVersion = subcategory().format.version;
+  const saved = await saveFormat([{ key: 'lokasi', label: 'Lokasi', type: 'text', required: true }, { key: 'dampak', label: 'Dampak', type: 'multiline' }], { newSheet: true });
+  assert.deepEqual([saved.status, saved.body.reportSheet], [200, 'KEBAKARAN (2)']);
+
+  const send = (values: Record<string, string>, formatVersion?: number) => sendReport(`${app.url}/api/admin/sadewa`, {
+    kategori: 'kebakaran', laporan: Object.entries(values).map(([k, v]) => `${k}: ${v}`).join('\n'), dynamicValues: values, formatVersion,
+  }, [photo(seed += 1)], () => undefined, headers);
+  const fresh = await send({ lokasi: 'Lokasi Baru', dampak: 'Dapur' }, saved.body.version);
+  assert.match(fresh.reportId, /^SLK-KEBAKARAN-/);
+  assert.deepEqual(columnOf('KEBAKARAN (2)', 'ID Laporan'), [fresh.reportId]);
+  assert.ok(!headerOf('KEBAKARAN').includes('Dampak'));
+
+  // Petugas yang formnya terbuka sebelum format diganti tetap bisa mengirim.
+  const late = await send({ tanggal: 'Selasa, 3 Maret 2026', lokasi: 'Terlambat', regu: 'II' }, oldVersion);
+  assert.equal(cellOf('KEBAKARAN', late.reportId, 'Regu'), 'II');
+  assert.equal(reportDoc(late.reportId).formatVersion, oldVersion);
+
+  // Edit laporan arsip tidak menambahkan kolom format baru ke tab lama.
+  await call('PUT', `/api/admin/rekap/${late.reportId}`, { values: { regu: 'III' } });
+  assert.equal(cellOf('KEBAKARAN', late.reportId, 'Regu'), 'III');
+  assert.ok(!headerOf('KEBAKARAN').includes('Dampak'));
+  await call('POST', `/api/admin/rekap/${late.reportId}/trash`);
+  assert.ok(!columnOf('KEBAKARAN', 'ID Laporan').includes(late.reportId));
+
+  // Admin kategori lain tidak boleh melihat atau mengganti format ini.
+  scoped.Authorization = await login('tibum'); // sesinya dicabut saat mencoba hapus permanen
+  assert.equal((await call('GET', '/api/admin/subcategories/sub1/format-usage', undefined, scoped)).status, 403);
+  assert.equal((await call('PUT', '/api/admin/subcategories/sub1', { format: { fields: [] } }, scoped)).status, 403);
+});
+
+test('laporan tetap memakai formatnya setelah subkategori dihapus', async () => {
+  const id = columnOf('KEBAKARAN (2)', 'ID Laporan')[0];
+  assert.equal((await call('DELETE', '/api/admin/subcategories/sub1')).status, 200);
+  await new Promise(resolve => setTimeout(resolve, 2_100)); // cache konfigurasi server 2 detik
+  assert.equal((await call('PUT', `/api/admin/rekap/${id}`, { values: { dampak: 'Gudang' } })).status, 200);
+  assert.equal(cellOf('KEBAKARAN (2)', id, 'Dampak'), 'Gudang');
+});
+
+test('peran kolom mengisi data umum, dan subkategori tanpa format menolak laporan', async () => {
+  const subs = state.docs.get('report_subcategories')!;
+  subs.set('sub9', { name: 'Bebas', slug: 'bebas', categoryId: 'cat1', order: 9, active: true, format: { template: '', fields: [], version: 1 } });
+  const send = (values: Record<string, string>, formatVersion: number) => sendReport(`${app.url}/api/admin/sadewa`,
+    { kategori: 'bebas', laporan: 'isi', dynamicValues: values, formatVersion }, [photo(seed += 1)], () => undefined, headers);
+  await new Promise(resolve => setTimeout(resolve, 2_100)); // cache konfigurasi server 2 detik
+  await assert.rejects(send({ apa: 'x' }, 1), /belum diatur admin/);
+
+  const fields = [{ key: 'titik', label: 'Di Mana', type: 'text', role: 'lokasi' }, { key: 'ketua', label: 'Ketua Tim', type: 'text', role: 'pelapor' }, { key: 'lain', label: 'Lain', type: 'text', role: 'pelapor' }];
+  const saved = await call('PUT', '/api/admin/subcategories/sub9', { format: { template: '', fields, version: 1 } });
+  assert.equal(saved.status, 200, saved.body.message);
+  assert.deepEqual(subs.get('sub9').format.fields.map((f: any) => f.role), ['lokasi', 'pelapor', undefined], 'satu peran untuk satu kolom');
+  const { reportId } = await send({ titik: 'Pasar', ketua: 'Suyatno', lain: 'Y' }, saved.body.version);
+  const doc = reportDoc(reportId);
+  assert.deepEqual([doc.lokasi, doc.tanggal, doc.pelapor], ['Pasar', '', 'Suyatno']);
+  assert.ok(!('parsed' in doc) && !('kronologi' in doc));
 });

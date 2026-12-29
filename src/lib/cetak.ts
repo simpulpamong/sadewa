@@ -1,3 +1,4 @@
+import { formatFieldValue } from '@/engine/fieldCodec';
 import { DEFAULT_PRINT_SETTINGS, mergePrintSettings, resolveKopLogoSrc, type PrintSettings } from './printSettings';
 
 type AnyItem = Record<string, any>;
@@ -17,8 +18,6 @@ export interface BeritaAcaraMeta {
   subName?: string;
   /** Definisi kolom sesuai format subkategori laporan (Format & Parser). */
   fields?: BeritaAcaraField[];
-  /** Pengambil nilai kolom laporan untuk tiap field. */
-  getValue?: (item: AnyItem, key: string, field?: BeritaAcaraField) => string;
   /** Tanggal surat pada blok tanda tangan (opsional). */
   date?: string;
   /** Token sesi untuk memuat foto Drive lewat endpoint preview terautentikasi. */
@@ -35,8 +34,8 @@ export interface RekapMeta {
   start?: string;
   end?: string;
   scope?: string;
-  fields?: Array<{ key: string; label: string }>;
-  getValue?: (item: AnyItem, key: string) => string;
+  fields: BeritaAcaraField[];
+  getValue: (item: AnyItem, column: BeritaAcaraField) => string;
   catNameFor?: (item: AnyItem) => string;
   subNameFor?: (item: AnyItem) => string;
   showCategory?: boolean;
@@ -70,37 +69,10 @@ function resolvePrintSettings(settingsOrResolver: any, item?: AnyItem): PrintSet
   return mergePrintSettings(raw ?? DEFAULT_PRINT_SETTINGS);
 }
 
-function fallbackValue(it: AnyItem, key: string): string {
-  if (!it || !key) return '';
-  const dv = it.dynamicValues || it.parsed?.dynamic || it.dynamic || {};
-  const candidates = [dv, it.fields, it.parsed, it];
-  for (const obj of candidates) {
-    if (!obj || typeof obj !== 'object') continue;
-    const direct = obj[key];
-    if (direct !== undefined && direct !== null && String(direct).trim() !== '') {
-      if (Array.isArray(direct)) return direct.join(', ');
-      if (typeof direct === 'object') return JSON.stringify(direct);
-      return String(direct);
-    }
-  }
-  return '';
-}
-
-function formatFieldValue(raw: any, field?: BeritaAcaraField): string {
-  if (raw == null) return '';
-  let text = Array.isArray(raw)
-    ? raw.join(', ')
-    : (typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
-  text = text.trim();
-  if (!text) return '';
-  if ((field?.type === 'date' || /date|tanggal|tgl/i.test(field?.key || '')) && /^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    return fmtDateId(text);
-  }
-  if (field?.type === 'datetime') {
-    const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(text);
-    if (m) return `${fmtDateId(m[1])} ${m[2]}.${m[3]}`;
-  }
-  return text;
+/** Isian kolom apa adanya sesuai key pada format laporan. */
+function answerOf(it: AnyItem, field: BeritaAcaraField): string {
+  const values = it.dynamicValues || it.parsed?.dynamic || it;
+  return formatFieldValue({ key: field.key, type: field.type }, values[field.key]);
 }
 
 function driveFileIdFromLink(link?: string): string {
@@ -373,19 +345,16 @@ function buildBeritaAcaraBody(it: AnyItem, meta: BeritaAcaraMeta, ps: PrintSetti
 
   if (fields.length) {
     for (const field of fields) {
-      const raw = meta.getValue ? meta.getValue(it, field.key, field) : fallbackValue(it, field.key);
-      rows.push([field.label || field.key, formatFieldValue(raw, field)]);
+      rows.push([field.label || field.key, answerOf(it, field)]);
     }
-    if (hasGps && !fields.some((f) => /lat|lng|gps|koordinat/i.test(`${f.key} ${f.label || ''}`))) {
+    if (hasGps && !fields.some(f => f.type === 'location')) {
       rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
     }
   } else {
     rows.push(
       ['Lokasi', it.lokasi],
-      ['Pelapor / Petugas', it.pelapor],
-      ['Kronologi', it.kronologi],
-      ['Tindakan / Penanganan', it.tindakan],
-      ['Keterangan / Kendala', it.keterangan],
+      ['Tanggal', it.tanggal],
+      ['Pelapor', it.pelapor],
     );
     if (hasGps) rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
     if (photos.length) rows.push(['Dokumentasi Foto', `${photos.length} file${it.folderDrive ? ' (folder Drive tersedia)' : ''}`]);
@@ -418,20 +387,15 @@ export function buildRekap(items: AnyItem[], meta: RekapMeta, settings?: any, op
   const ps = resolvePrintSettings(settings);
   const period = formatPeriod(meta.start, meta.end);
   const showCategory = meta.showCategory !== false;
-  const fields = (meta.fields && meta.fields.length
-    ? meta.fields
-    : [
-        { key: 'lokasi', label: 'Lokasi' },
-        { key: 'pelapor', label: 'Pelapor / Petugas' },
-      ])
+  const fields = meta.fields
     .filter((f) => f && f.key && !['reportid', 'waktusubmit', 'status', 'jumlahfoto'].includes(String(f.key).toLowerCase()));
 
-  const columns: Array<{ key: string; fieldKey?: string; label: string; weight: number; align?: 'center' }> = [
+  const columns: Array<{ key: string; field?: BeritaAcaraField; label: string; weight: number; align?: 'center' }> = [
     { key: 'no', label: 'No', weight: 4, align: 'center' },
     { key: 'id', label: 'ID Laporan', weight: 14 },
     { key: 'waktu', label: 'Waktu Submit', weight: 11 },
     ...(showCategory ? [{ key: 'cat', label: 'Kategori / Subkategori', weight: 14 }] : []),
-    ...fields.map((f) => ({ key: `f:${f.key}`, fieldKey: f.key, label: f.label || f.key, weight: 11 })),
+    ...fields.map((f) => ({ key: `f:${f.key}`, field: f, label: f.label || f.key, weight: 11 })),
     { key: 'foto', label: 'Foto', weight: 5, align: 'center' as const },
     { key: 'gps', label: 'GPS', weight: 5, align: 'center' as const },
     { key: 'status', label: 'Status', weight: 9 },
@@ -456,9 +420,8 @@ export function buildRekap(items: AnyItem[], meta: RekapMeta, settings?: any, op
       if (col.key === 'foto') return `<td${align}>${photoCount > 0 ? photoCount : '<span class="dash">—</span>'}</td>`;
       if (col.key === 'gps') return `<td${align}>${hasGps ? '<span class="check">✓</span>' : '<span class="dash">—</span>'}</td>`;
       if (col.key === 'status') return `<td><span class="status">${esc(val(it.status || 'TERSIMPAN'))}</span></td>`;
-      if (col.fieldKey) {
-        const raw = meta.getValue ? meta.getValue(it, col.fieldKey) : fallbackValue(it, col.fieldKey);
-        const text = String(raw ?? '').trim();
+      if (col.field) {
+        const text = meta.getValue(it, col.field).trim();
         return `<td>${text ? esc(text).replace(/\n/g, '<br/>') : '<span class="dash">—</span>'}</td>`;
       }
       return '<td></td>';

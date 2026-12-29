@@ -12,7 +12,7 @@ Workspace admin terpisah: **Vite + React + TypeScript** (frontend) + **Express**
   - **Pemetaan** (port penuh fitur `/data/PETA`, modular `src/pemetaan/*`): **geojson kecamatan/desa/kabupaten Ponorogo** (`public/data/*`), **choropleth/pewarnaan semua kec & desa** per kategori/tingkat skor, label, batas, inspector/seleksi wilayah, basemap, pengaturan. **Kategori & skor pemetaan di Firestore** (`pemetaan_categories`, `pemetaan_scores`) — *bukan IndexedDB* (IDB hanya cache muat instan/offline-read), **auto-seed preset “Kerawanan Kebakaran”** (beserta preset bawaan) saat koleksi kosong (idempotent), sinkron latar + revalidasi fokus/interval (realtime-ish). **Overlay “Titik Laporan”** (GPS/EXIF, foto thumbnail, popup) dengan **filter kategori/subkategori/rentang tanggal**. **Cetak lengkap** (semua kemampuan PETA): **PDF HD (client/offline)**, **Cetak langsung**, **Peta Vektor (Server)** `POST /api/export-pdf` (+ `/api/pemetaan/export-pdf`, `@react-pdf/renderer`) — **A4–A0, F4, kustom/banner besar, orientasi, DPI, kop/TTD/catatan, legenda, skala, utara, geometri penuh**. Kop default selaras **SADEWA — Satpol PP Kabupaten Ponorogo**.
 - **Drive:** file manager **Google Drive API v3** (bukan iframe) — roots scope-aware (global/per kategori), list/breadcrumb, upload/download, rename/pindah ke sampah/hapus permanen.
 - **Pengaturan:** profil, ubah password, **Format Cetak/Kop** (tersimpan, dipakai Rekap/BA), **Install App (PWA)** — *card hanya muncul jika belum terinstal*, tentang. (superadmin mengelola format cetak).
-- **Kategori & Subkategori:** dinamis (CRUD superadmin), foto/pilihan 1–20 (aset `assets/kategori/1-20.webp` ter-resolve), format & parser (template + field/alias/wajib/tipe), sheet/drive per kategori/sub, **provisioning** spreadsheet/folder per kategori (Apps Script/Google API) & bootstrap default.
+- **Kategori & Subkategori:** dinamis (CRUD superadmin), foto/pilihan 1–20 (aset `assets/kategori/1-20.webp` ter-resolve), format & parser (template + kolom/tipe/wajib/peran, **berversi**: laporan lama tetap memakai format lamanya, tab Sheet bisa dilanjutkan atau dibuat baru), sheet/drive per kategori/sub, **provisioning** spreadsheet/folder per kategori (Apps Script/Google API). Tidak ada format bawaan di kode; semua dibuat admin.
 - **PWA installable (admin):** manifest + service worker (`sadewa-admin-v1.0.0`), **tanpa modal prompt** — opsi install hanya **card di Pengaturan** (hilang saat sudah terinstal).
 - **UI konsisten:** modal/scroll/dropdown/datepicker/alert/lightbox custom (tanpa native alert/confirm), tema gelap/terang.
 - **Performa & hemat Firestore:** SWR cache GET client (`src/lib/api.ts`, TTL + invalidasi mutasi + stale-on-focus) → navigasi gesit; cache memori server untuk config/pemetaan GET (TTL, invalidasi mutasi). Perubahan menyesuaikan (realtime-ish, hemat baca).
@@ -62,13 +62,14 @@ Build & run produksi mandiri: `npm run build` → `dist/client` + `dist/server.c
 
 ## Koleksi Firestore (utama)
 - `admin_users`, `report_categories`, `report_subcategories` (+ `format` parser & `config` sheet/drive)
+- `report_formats` (arsip versi format; jangan dihapus selama laporannya masih ada)
 - `sadewa_reports` (rekap; ditulis SADEWA / dikelola admin)
 - `app_settings/print` (format cetak/kop)
 - **Pemetaan:** `pemetaan_categories`, `pemetaan_scores` (kerawanan wilayah) — sumber kebenaran Firestore.
 
 ## Bootstrap awal
 1. Buat superadmin: `POST /api/auth/bootstrap` (body `{"password":"..."}`) atau set `SEED_ADMIN_PASSWORD` (+ opsional `SEED_ADMIN_USERNAME`).
-2. Login superadmin → **Pengguna & Role** atur akun/scope; **Kategori & Subkategori** / bootstrap default bila perlu → sesuaikan format/sheet/drive → **provisioning** spreadsheet+folder per kategori bila diperlukan.
+2. Login superadmin → **Pengguna & Role** atur akun/scope; **Kategori & Subkategori** → atur format/sheet/drive → **provisioning** spreadsheet+folder per kategori bila diperlukan.
 3. **Pemetaan:** kategori kerawanan **auto-seed** (termasuk *Kerawanan Kebakaran*) saat koleksi kosong; dapat ditambah/diedit (tersimpan Firestore).
 
 ## Deploy (Vercel, hybrid)

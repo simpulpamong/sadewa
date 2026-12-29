@@ -432,7 +432,7 @@ export default function KategoriFolder() {
             <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500 dark:border-slate-700">
               {cats.length
                 ? 'Tidak ada kategori/subkategori yang cocok dengan pencarian.'
-                : <>Belum ada kategori. {isSuper ? 'Buat kategori baru atau jalankan bootstrap default via API /api/admin/bootstrap-defaults.' : ''}</>}
+                : <>Belum ada kategori. {isSuper ? 'Buat kategori baru untuk memulai.' : ''}</>}
             </div>
           )}
         </div>

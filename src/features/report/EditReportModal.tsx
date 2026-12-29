@@ -33,8 +33,8 @@ const thumbnail = (photo: Photo) => (photo.fileId ? `https://drive.google.com/th
 export function EditReportModal({ item, fields: allFields, token, onClose, onChanged, onSaved }: Props) {
   const dialog = useDialog();
   const fields = useMemo(() => visibleFormFields(allFields), [allFields]);
-  const stored: Record<string, unknown> = item.dynamicValues || item.parsed?.dynamic || {};
-  const [initial] = useState<FieldValues>(() => Object.fromEntries(fields.map(f => [f.key, normalizeFieldValue(f, stored[f.key] ?? item[f.key])])));
+  const stored: Record<string, unknown> = item.dynamicValues || item.parsed?.dynamic || item;
+  const [initial] = useState<FieldValues>(() => Object.fromEntries(fields.map(f => [f.key, normalizeFieldValue(f, stored[f.key])])));
   const [values, setValues] = useState(initial);
   const [photos, setPhotos] = useState<Photo[]>(item.photos || []);
   const [saving, setSaving] = useState(false);

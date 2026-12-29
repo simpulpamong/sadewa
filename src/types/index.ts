@@ -1,4 +1,4 @@
-import type { FieldType } from '../engine/fieldCodec';
+import type { FieldRole, FieldType } from '../engine/fieldCodec';
 
 export type Role = 'superadmin' | 'admin';
 
@@ -52,11 +52,13 @@ export interface FormatField {
   id?: string;
   key: string;
   label: string;
-  /** Aliases/label patterns to match in pasted text (one per line or comma) */
+  /** Nama lain kolom ini pada template yang tidak memakai token `{key}`. */
   aliases: string[];
   required?: boolean;
   /** Input control used in the structured report form. */
   type?: FormatFieldType;
+  /** Peran kolom di daftar Rekap, peta, dan folder Drive. */
+  role?: FieldRole;
   placeholder?: string;
   /** Pilihan untuk `select`, `radio`, `checklist`; nama kolom untuk `table`. */
   options?: string[];
@@ -65,12 +67,10 @@ export interface FormatField {
 }
 
 export interface FormatConfig {
-  /** Template teks laporan (dokumen rujukan parser). */
+  /** Template teks laporan. */
   template: string;
-  /** Ordered field definitions used by dynamic parser */
+  /** Kolom laporan sesuai urutan tampil. */
   fields: FormatField[];
-  /** Section/stop labels */
-  stopLabels?: string[];
   /**
    * Template pesan WhatsApp per format. Token `{key}` diisi dari nilai kolom
    * yang diisi petugas, plus token meta (`{reportId}`, `{jumlahFoto}`,

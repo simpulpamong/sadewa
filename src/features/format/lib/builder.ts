@@ -5,7 +5,6 @@
  *   - Nilai sampel default per tipe
  *   - Template teks & template WA default
  *   - Validasi format sebelum disimpan
- *   - Saran alias parser otomatis
  *
  * File ini tidak bergantung pada React — dapat diimpor dari mana saja.
  */
@@ -15,6 +14,7 @@ import {
   ListChecks, MapPin, Table2, Type, Clock,
   type LucideIcon,
 } from 'lucide-react';
+import type { FieldRole } from '@/engine/fieldCodec';
 import type { FormatField, FormatFieldType } from '@/types';
 
 /* -------------------------------------------------------------------------- */
@@ -27,22 +27,27 @@ export interface FieldTypeMeta {
   hint: string;
   icon: LucideIcon;
   needsOptions: boolean;
-  /** Tipe yang kompatibel dengan parser teks (alias dipakai). */
-  parseable: boolean;
 }
 
 export const FIELD_TYPE_META: FieldTypeMeta[] = [
-  { type: 'text', label: 'Teks singkat', hint: 'Satu baris jawaban singkat.', icon: Type, needsOptions: false, parseable: true },
-  { type: 'multiline', label: 'Paragraf', hint: 'Jawaban panjang (rincian/kronologi).', icon: AlignLeft, needsOptions: false, parseable: true },
-  { type: 'number', label: 'Angka', hint: 'Jawaban numerik (jumlah, ukuran).', icon: Hash, needsOptions: false, parseable: true },
-  { type: 'date', label: 'Tanggal', hint: 'Kalender (date picker).', icon: CalendarDays, needsOptions: false, parseable: true },
-  { type: 'time', label: 'Jam', hint: 'Pemilih jam WIB.', icon: Clock, needsOptions: false, parseable: true },
-  { type: 'datetime', label: 'Tanggal & jam', hint: 'Kalender lalu pemilih jam.', icon: CalendarClock, needsOptions: false, parseable: true },
-  { type: 'select', label: 'Dropdown', hint: 'Satu pilihan dari daftar.', icon: ChevronDown, needsOptions: true, parseable: true },
-  { type: 'radio', label: 'Pilihan (radio)', hint: 'Pilih satu dari opsi.', icon: CircleDot, needsOptions: true, parseable: true },
-  { type: 'checklist', label: 'Checklist', hint: 'Centang beberapa sekaligus.', icon: ListChecks, needsOptions: true, parseable: true },
-  { type: 'table', label: 'Tabel', hint: 'Baris bebas dengan kolom yang Anda tentukan.', icon: Table2, needsOptions: true, parseable: true },
-  { type: 'location', label: 'Lokasi (peta)', hint: 'Koordinat + reverse geocoding OSM.', icon: MapPin, needsOptions: false, parseable: true },
+  { type: 'text', label: 'Teks singkat', hint: 'Satu baris jawaban singkat.', icon: Type, needsOptions: false },
+  { type: 'multiline', label: 'Paragraf', hint: 'Jawaban panjang, boleh beberapa baris.', icon: AlignLeft, needsOptions: false },
+  { type: 'number', label: 'Angka', hint: 'Jawaban numerik (jumlah, ukuran).', icon: Hash, needsOptions: false },
+  { type: 'date', label: 'Tanggal', hint: 'Kalender (date picker).', icon: CalendarDays, needsOptions: false },
+  { type: 'time', label: 'Jam', hint: 'Pemilih jam WIB.', icon: Clock, needsOptions: false },
+  { type: 'datetime', label: 'Tanggal & jam', hint: 'Kalender lalu pemilih jam.', icon: CalendarClock, needsOptions: false },
+  { type: 'select', label: 'Dropdown', hint: 'Satu pilihan dari daftar.', icon: ChevronDown, needsOptions: true },
+  { type: 'radio', label: 'Pilihan (radio)', hint: 'Pilih satu dari opsi.', icon: CircleDot, needsOptions: true },
+  { type: 'checklist', label: 'Checklist', hint: 'Centang beberapa sekaligus.', icon: ListChecks, needsOptions: true },
+  { type: 'table', label: 'Tabel', hint: 'Baris bebas dengan kolom yang Anda tentukan.', icon: Table2, needsOptions: true },
+  { type: 'location', label: 'Lokasi (peta)', hint: 'Koordinat + reverse geocoding OSM.', icon: MapPin, needsOptions: false },
+];
+
+/** Peran yang bisa diberikan admin kepada satu kolom. */
+export const ROLES: { value: FieldRole; label: string }[] = [
+  { value: 'lokasi', label: 'Peran: Lokasi' },
+  { value: 'tanggal', label: 'Peran: Tanggal' },
+  { value: 'pelapor', label: 'Peran: Pelapor' },
 ];
 
 export const FIELD_TYPE_LABEL: Record<FormatFieldType, string> = Object.fromEntries(
@@ -112,28 +117,12 @@ export function createField(type: FormatFieldType, existingKeys: string[], order
 /* Pembangun template                                                          */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Template WhatsApp default: surat laporan ringkas berisi token {key}.
- * Contoh output mengikuti format piket kantor Satpol PP Ponorogo.
- */
+/** Template awal yang disusun hanya dari kolom buatan admin: satu baris `Label : {key}` per kolom. */
 export function defaultWaTemplate(fields: FormatField[], subName: string): string {
-  const kolomLines = fields
+  const lines = fields
     .filter(f => !['photo', 'file'].includes(f.type || 'text'))
-    .map(f => `- ${f.label} : {${f.key}}`);
-
-  const personilField = fields.find(f => /personil|petugas|anggota/i.test(`${f.key} ${f.label}`));
-  const rincianField = fields.find(f => /rincian|uraian|kegiatan|kronolog/i.test(`${f.key} ${f.label}`));
-
-  const bagian: string[] = [
-    `Kepada Yth.\nKepala Satuan Polisi Pamong Praja Kabupaten Ponorogo`,
-    `Berikut Kami Melaporkan Hasil Pelaksanaan Kegiatan *${(subName || 'Laporan').toUpperCase()}* Sebagai Berikut :`,
-    `*Hari Pelaksanaan dan Lokasi Kegiatan :*\n${kolomLines.length ? kolomLines.join('\n') : '- Hari     : \n- Tanggal  : \n- Jam      : \n- Lokasi   : '}`,
-    `*Rincian Kegiatan :*\n1. ${rincianField ? `{${rincianField.key}}` : ''}`,
-    `*Personil :*\n1. ${personilField ? `{${personilField.key}}` : ''}`,
-    'Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.',
-    'Tembusan :\n1. Dir Pol PP Kemendagri\n2. Kasatpol PP Prov Jatim',
-  ];
-  return bagian.join('\n\n');
+    .map(f => (f.type === 'multiline' || f.type === 'table' ? `\n*${f.label} :*\n{${f.key}}` : `- ${f.label} : {${f.key}}`));
+  return [`*${(subName || 'Laporan').toUpperCase()}*`, lines.join('\n').trim()].filter(Boolean).join('\n\n');
 }
 
 /* -------------------------------------------------------------------------- */
@@ -180,53 +169,10 @@ export function validateFormat(fields: FormatField[], template: string, waTempla
   const dupLabels = Array.from(labelCount.entries()).filter(([, n]) => n > 1).map(([l]) => l);
   if (dupLabels.length) warnings.push(`Label kolom duplikat (disarankan unik): ${dupLabels.join(', ')}.`);
 
+  if (waTemplate.trim() && !waTokens.length) warnings.push('Template belum memakai token {key}. Isian ditempel ke baris yang labelnya sama dengan label atau nama lain kolom; sisanya ditambahkan di bawah.');
   if (!waTemplate.trim()) warnings.push('Template WhatsApp masih kosong — pesan WA akan memakai format bawaan kolom-per-baris.');
-  if (!template.trim()) warnings.push('Template teks kosong — parser tidak memiliki rujukan pola label.');
 
   return { ok: errors.length === 0, errors, warnings };
-}
-
-/* -------------------------------------------------------------------------- */
-/* Saran alias parser otomatis                                                 */
-/* -------------------------------------------------------------------------- */
-
-/** Kembalikan daftar alias yang umum dipakai untuk field ini. */
-export function aliasSuggestions(field: FormatField): string[] {
-  const base = [field.label, field.label.toUpperCase()];
-  const key = String(field.key || '').toLowerCase();
-  const lbl = field.label.toLowerCase();
-
-  const add = (...a: string[]) => { for (const x of a) if (!base.includes(x)) base.push(x); };
-
-  if (/tanggal|tgl|date/.test(key) || /tanggal|tgl/.test(lbl)) {
-    add('Hari/Tanggal', 'HARI DAN TANGGAL', 'HARI, TANGGAL', 'Tanggal', 'Tgl', 'Hari Pelaksanaan', 'HARI DAN TANGGAL PELAKSANAAN');
-  }
-  if (/jam|waktu|pukul|time/.test(key) || /jam|waktu|pukul/.test(lbl)) {
-    add('Jam', 'Waktu', 'Pukul', 'JAM', 'WAKTU', 'PUKUL');
-  }
-  if (/lokasi|alamat|tempat|location/.test(key) || /lokasi|alamat|tempat/.test(lbl)) {
-    add('Lokasi', 'Alamat', 'Tempat Kejadian', 'LOKASI', 'ALAMAT', 'TEMPAT KEJADIAN');
-  }
-  if (/personil|petugas|anggota/.test(key) || /personil|petugas/.test(lbl)) {
-    add('Personil', 'Petugas', 'PERSONIL YANG TERLIBAT', 'Anggota', 'PETUGAS YANG TERLIBAT');
-  }
-  if (/kronolog|uraian|rincian|kegiatan/.test(key) || /kronolog|rincian|uraian/.test(lbl)) {
-    add('Kronologi', 'KRONOLOGI', 'Rincian Kegiatan', 'RINCIAN KEGIATAN', 'Uraian Kegiatan');
-  }
-  if (/tindakan|penanganan/.test(key) || /tindakan|penanganan/.test(lbl)) {
-    add('Tindakan', 'TINDAKAN', 'Penanganan', 'PENANGANAN', 'Tindakan Yang Dilakukan');
-  }
-  if (/pelapor|pemohon/.test(key) || /pelapor|pemohon/.test(lbl)) {
-    add('Pelapor', 'PELAPOR', 'Pemohon', 'Pemberi Informasi', 'PEMBERI INFORMASI');
-  }
-  if (/yang melaporkan|melaporkan/.test(key)) {
-    add('Yang Melaporkan', 'YANG MELAPORKAN', 'Pelapor', 'Nama Danru');
-  }
-  if (/kendaraan|armada|unit/.test(key) || /kendaraan|armada/.test(lbl)) {
-    add('Kendaraan', 'Armada', 'JUMLAH ARMADA', 'Unit Kendaraan', 'JUMLAH UNIT KENDARAAN');
-  }
-
-  return Array.from(new Set(base.filter(Boolean)));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -248,13 +194,8 @@ export function splitFormatList(value: unknown): string[] {
   ));
 }
 
-export function serializeFormatField(field: FormatField, withSuggestedAliases = false): Record<string, any> {
+export function serializeFormatField(field: FormatField): Record<string, any> {
   const aliases = splitFormatList(field.aliases || []);
-  if (withSuggestedAliases) {
-    for (const suggested of aliasSuggestions(field).slice(0, 2)) {
-      if (suggested && !aliases.includes(suggested)) aliases.push(suggested);
-    }
-  }
   const out: Record<string, any> = {
     key: field.key,
     label: field.label,
@@ -262,6 +203,7 @@ export function serializeFormatField(field: FormatField, withSuggestedAliases = 
     required: Boolean(field.required),
     type: field.type || 'text',
   };
+  if (field.role) out.role = field.role;
   if (field.placeholder && String(field.placeholder).trim()) out.placeholder = String(field.placeholder);
   if (field.helper && String(field.helper).trim()) out.helper = String(field.helper);
   if (metaOf(field.type).needsOptions) {
@@ -300,6 +242,7 @@ export function normalizeImportedField(raw: any, index: number, seenKeys: Set<st
     aliases,
     required,
     type,
+    role: ROLES.some(r => r.value === raw.role) ? raw.role : undefined,
     options: metaOf(type).needsOptions ? options : undefined,
     placeholder: typeof raw.placeholder === 'string' ? raw.placeholder : '',
     helper: typeof raw.helper === 'string' ? raw.helper : '',

@@ -5,17 +5,17 @@
  *   - Tambah kolom dengan tipe beragam (teks, paragraf, angka, tanggal, jam,
  *     tanggal+jam, dropdown, radio, checklist, lokasi peta, foto, file)
  *   - Urutan drag (naik/turun), duplikat, hapus
- *   - Detail tiap kolom: alias parser, placeholder, teks bantuan, opsi
+ *   - Detail tiap kolom: peran, nama lain di template, opsi
  *   - Pratinjau form langsung dengan kontrol nyata (FormPreview)
  *   - Template teks laporan & template WhatsApp berbasis token {key}
- *   - Rakit template dari kolom / derive kolom dari template
+ *   - Rakit template dari kolom
  *   - Ekspor/Impor JSON
  *   - Validasi lengkap sebelum simpan
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Save, Wand2, Plus, Trash2, Copy, ArrowUp, ArrowDown, Loader2, RefreshCw,
+  Save, Plus, Trash2, Copy, ArrowUp, ArrowDown, Loader2, RefreshCw,
   Sparkles, Download, Upload,
   LayoutList, Hash, CalendarDays, Clock,
   CalendarClock, ChevronDown, CircleDot, ListChecks, MapPin, Camera, Paperclip,
@@ -31,10 +31,11 @@ import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory, FormatField, FormatFieldType } from '@/types';
 import {
   FIELD_TYPE_META,
-  aliasSuggestions,
   createField,
   defaultWaTemplate,
   metaOf,
+  ROLES,
+  splitFormatList,
   uniqueKey,
   validateFormat,
   FIELD_TYPE_LABEL,
@@ -42,6 +43,9 @@ import {
   parseFormatImport,
   serializeFormatField,
 } from '@/features/format/lib/builder';
+import { roleField } from '@/engine/answers';
+import { diffFields } from '@/features/format/lib/diff';
+import { SaveFormatModal, type FormatUsage } from '@/features/format/SaveFormatModal';
 import type { FieldValue } from '@/components/form/FormFieldCard';
 
 /* -------------------------------------------------------------------------- */
@@ -64,7 +68,7 @@ function defaultSample(field: FormatField): FieldValue {
     case 'location': return '-7.869500, 111.462000 — Pusat Kota Ponorogo';
     case 'number': return '1';
     case 'table': return (field.options || []).map(o => `Contoh ${o.toLowerCase()}`).join(' | ');
-    case 'multiline': return 'Uraian rincian kegiatan di lapangan…';
+    case 'multiline': return `Contoh isi ${field.label.toLowerCase()}…`;
     default: return '';
   }
 }
@@ -100,16 +104,21 @@ interface FieldCardProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onRekey: () => void;
-  onAutoAlias: () => void;
+  /** Peran yang otomatis dipegang kolom ini karena jenisnya. */
+  autoRole?: string;
+  /** Nama lain hanya berguna bila template memakai label tanpa token. */
+  showAliases?: boolean;
   isFirst: boolean;
   isLast: boolean;
+  /** Key sudah dipakai laporan tersimpan, jadi tidak boleh diganti. */
+  keyLocked?: boolean;
   disabled?: boolean;
 }
 
 function FieldCard({
   field, index: _index,
-  onPatch, onRemove, onDuplicate, onMoveUp, onMoveDown, onRekey, onAutoAlias,
-  isFirst, isLast, disabled,
+  onPatch, onRemove, onDuplicate, onMoveUp, onMoveDown, onRekey, autoRole, showAliases,
+  isFirst, isLast, keyLocked, disabled,
 }: FieldCardProps) {
   const Icon = getTypeIcon(field.type);
   const typeMeta = metaOf(field.type);
@@ -185,18 +194,32 @@ function FieldCard({
         <input
           value={field.key}
           onChange={e => onPatch({ key: e.target.value })}
-          disabled={disabled}
+          disabled={disabled || keyLocked}
+          title={keyLocked ? 'Key dikunci karena sudah dipakai laporan. Label tetap bebas diganti.' : undefined}
           placeholder="key"
-          className="w-[160px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none transition"
+          className="disabled:opacity-60 w-[160px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none transition"
         />
-        <button type="button" onClick={onRekey} disabled={disabled} title="Regenerasi key dari label"
-          className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:text-blue-500 transition">
+        <button type="button" onClick={onRekey} disabled={disabled || keyLocked} title="Regenerasi key dari label"
+          className="disabled:opacity-40 rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:text-blue-500 transition">
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onClick={onAutoAlias} disabled={disabled} title="Sarankan alias parser"
-          className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:text-violet-500 transition">
-          <Wand2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="w-[215px]" title="Kolom ini dipakai sebagai data umum di daftar Rekap, peta, dan folder Drive">
+          <Dropdown
+            value={field.role || ''}
+            onChange={v => onPatch({ role: (v || undefined) as FormatField['role'] })}
+            options={[{ value: '', label: autoRole ? `${autoRole} (otomatis)` : 'Tanpa peran' }, ...ROLES]}
+            disabled={disabled}
+          />
+        </div>
+        {showAliases && <input
+          key={(field.aliases || []).join('|')}
+          defaultValue={(field.aliases || []).join(', ')}
+          onBlur={e => onPatch({ aliases: splitFormatList(e.target.value) })}
+          disabled={disabled}
+          placeholder="Nama lain di template, pisahkan koma"
+          title="Hanya dipakai bila template memakai label tanpa token {key}"
+          className="min-w-[180px] flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none transition"
+        />}
       </div>
 
       {/* Opsi (selalu tampil untuk tipe pilihan) */}
@@ -243,6 +266,8 @@ export default function FormatParser() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [usage, setUsage] = useState<FormatUsage | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -277,6 +302,16 @@ export default function FormatParser() {
   const [waTemplate, setWaTemplate] = useState('');
   const [headerFooter, setHeaderFooter] = useState<{ header: string; footer: string }>({ header: '', footer: '' });
   const sub = useMemo(() => subs.find(s => s.id === sel) || null, [subs, sel]);
+  const [savedFields, setSavedFields] = useState<FormatField[]>([]);
+  const lockedIds = useMemo(() => new Set(usage?.reports ? savedFields.map(f => String(f.id)) : []), [usage, savedFields]);
+
+  const fetchUsage = (id: string) => api<FormatUsage>(`/api/admin/subcategories/${id}/format-usage`, { headers: authHeaders(token), fresh: true } as any);
+  useEffect(() => {
+    let alive = true;
+    setUsage(null);
+    if (sel) fetchUsage(sel).then(u => { if (alive) setUsage(u); }).catch(() => { /* dicek ulang saat menyimpan */ });
+    return () => { alive = false; };
+  }, [sel, subs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------------------------------------------------------------- load */
 
@@ -315,13 +350,14 @@ export default function FormatParser() {
 
   useEffect(() => {
     if (!sub) {
-      setFields([]); setWaTemplate('');
+      setFields([]); setSavedFields([]); setWaTemplate('');
       setHeaderFooter({ header: '', footer: '' }); setSamples({}); return;
     }
     const f: FormatField[] = Array.isArray(sub.format?.fields)
       ? sub.format.fields.map((x, i) => ({ ...x, id: x?.id || `fld_${i}_${String(x?.key || 'k')}`, aliases: Array.isArray(x.aliases) ? x.aliases : [] }))
       : [];
     setFields(f);
+    setSavedFields(f);
     const rawTpl = String((sub.format as any)?.whatsappTemplate || sub.format?.template || '');
     const h = String((sub.format as any)?.whatsappHeader || '').trim();
     const ftr = String((sub.format as any)?.whatsappFooter || '').trim();
@@ -352,8 +388,9 @@ export default function FormatParser() {
     setRightTab('preview');
   };
 
+  // Satu peran hanya dipegang satu kolom, jadi pilihan baru melepas pemegang lama.
   const patchField = (i: number, patch: Partial<FormatField>) =>
-    setFields(prev => prev.map((f, idx) => idx === i ? { ...f, ...patch } : f));
+    setFields(prev => prev.map((f, idx) => (idx === i ? { ...f, ...patch } : patch.role && f.role === patch.role ? { ...f, role: undefined } : f)));
 
   const removeField = (i: number) => setFields(prev => prev.filter((_, idx) => idx !== i));
 
@@ -365,6 +402,7 @@ export default function FormatParser() {
         id: `fld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
         key: uniqueKey(`${src.label}_salinan`, prev.map(f => f.key)),
         label: `${src.label} (salinan)`,
+        role: undefined,
       };
       const next = [...prev];
       next.splice(i + 1, 0, copy);
@@ -387,13 +425,6 @@ export default function FormatParser() {
     const f = fields[i];
     if (!f) return;
     patchField(i, { key: uniqueKey(f.label, fields.filter((_, idx) => idx !== i).map(x => x.key)) });
-  };
-
-  const autoAliasField = (i: number) => {
-    const f = fields[i];
-    if (!f) return;
-    patchField(i, { aliases: aliasSuggestions(f) });
-    dialog.toast(`${aliasSuggestions(f).length} alias diisi untuk kolom "${f.label}".`, 'success');
   };
 
   /* Auto-petakan template dari kolom saat template masih kosong */
@@ -433,7 +464,7 @@ export default function FormatParser() {
         whatsappTemplate: waTemplate,
         whatsappHeader: headerFooter.header || '',
         whatsappFooter: headerFooter.footer || '',
-        fields: fields.map(f => serializeFormatField(f, false)),
+        fields: fields.map(f => serializeFormatField(f)),
         version: Number((sub.format as any)?.version) || 1,
       },
     };
@@ -474,35 +505,51 @@ export default function FormatParser() {
 
   const validation = useMemo(() => validateFormat(fields, waTemplate, waTemplate), [fields, waTemplate]);
 
-  const save = async () => {
+  const diff = useMemo(() => diffFields(savedFields, fields), [savedFields, fields]);
+
+  /** Perubahan kolom pada format yang sudah punya laporan harus dikonfirmasi beserta pilihan tabnya. */
+  const requestSave = async () => {
     if (!sub) return;
     if (!validation.ok) {
       dialog.toast(validation.errors[0], 'warning');
       return;
     }
+    if (diff.lines.length) {
+      setSaving(true);
+      try {
+        const latest = await fetchUsage(sub.id);
+        setUsage(latest);
+        if (latest.reports) { setConfirming(true); return; }
+      } catch (e: any) {
+        dialog.toast(e?.message || 'Gagal memeriksa laporan yang memakai format ini.', 'danger');
+        return;
+      } finally { setSaving(false); }
+    }
+    await save(false);
+  };
+
+  const save = async (newSheet: boolean) => {
+    if (!sub) return;
+    setConfirming(false);
     setSaving(true); setErr(''); setMsg('');
     try {
-      const payload = {
-        name: sub.name,
-        description: sub.description,
-        active: sub.active,
-        config: sub.config,
-        format: {
-          template: waTemplate,
-          fields: fields.map(f => serializeFormatField(f, true)),
-          whatsappTemplate: waTemplate,
-          whatsappHeader: '',
-          whatsappFooter: '',
-          version: (sub.format?.version || 1) + 1,
-        },
-      };
-      await api(`/api/admin/subcategories/${sub.id}`, {
+      const saved = await api<{ version: number; reportSheet: string }>(`/api/admin/subcategories/${sub.id}`, {
         method: 'PUT',
         headers: authHeaders(token),
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          newSheet,
+          format: {
+            template: waTemplate,
+            fields: fields.map(f => serializeFormatField(f)),
+            whatsappTemplate: waTemplate,
+            whatsappHeader: '',
+            whatsappFooter: '',
+            // Versi yang sedang diedit; server menolak bila admin lain sudah menyimpan versi yang lebih baru.
+            version: sub.format?.version || 1,
+          },
+        }),
       });
-      setMsg('Format tersimpan. Form laporan & parser memakai kolom ini.');
-      dialog.toast('Format & parser tersimpan.', 'success');
+      dialog.toast(`Format tersimpan (versi ${saved.version}). Laporan berikutnya masuk ke tab ${saved.reportSheet}.`, 'success');
       await load(false);
     } catch (e: any) {
       setErr(e?.message || 'Gagal menyimpan format.');
@@ -549,7 +596,7 @@ export default function FormatParser() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
             <Download className="h-4 w-4" />Ekspor JSON
           </button>
-          <button type="button" onClick={save} disabled={saving || !sub}
+          <button type="button" onClick={() => void requestSave()} disabled={saving || !sub}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {saving ? 'Menyimpan…' : 'Simpan Format'}
@@ -573,6 +620,9 @@ export default function FormatParser() {
             <span className={cn('rounded-lg px-2 py-1 font-semibold', fields.length ? 'bg-blue-500/10 text-blue-600 dark:text-blue-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500')}>
               {fields.length} kolom
             </span>
+            <span className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 font-semibold text-slate-600 dark:text-slate-300">
+              versi {sub.format?.version || 1}{usage ? ` · ${usage.reports} laporan` : ''}
+            </span>
             <span className={cn('rounded-lg px-2 py-1 font-semibold', (sub.format as any)?.whatsappTemplate ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500')}>
               {(sub.format as any)?.whatsappTemplate ? '✓ Template WA' : 'Tanpa template WA'}
             </span>
@@ -594,6 +644,8 @@ export default function FormatParser() {
       {msg ? (
         <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">{msg}</div>
       ) : null}
+
+      {confirming && usage ? <SaveFormatModal usage={usage} diff={diff} onCancel={() => setConfirming(false)} onSave={newSheet => void save(newSheet)} /> : null}
 
       {sub && (
         <div className="grid gap-5 xl:grid-cols-[1.1fr_.9fr]">
@@ -649,9 +701,11 @@ export default function FormatParser() {
                     onMoveUp={() => moveField(i, -1)}
                     onMoveDown={() => moveField(i, 1)}
                     onRekey={() => rekeyField(i)}
-                    onAutoAlias={() => autoAliasField(i)}
+                    showAliases={Boolean(waTemplate.trim()) && !/\{\s*[\w.-]+\s*\}/.test(waTemplate)}
+                    autoRole={ROLES.find(r => !f.role && roleField(fields, r.value) === f)?.label}
                     isFirst={i === 0}
                     isLast={i === fields.length - 1}
+                    keyLocked={lockedIds.has(String(f.id))}
                   />
                 ))}
                 {!fields.length && (
@@ -729,8 +783,11 @@ export default function FormatParser() {
                     onChange={e => setMainTemplate(e.target.value)}
                     rows={14}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2.5 font-mono text-xs custom-scrollbar focus:border-blue-500 focus:outline-none transition"
-                    placeholder={"*LAPORAN KEGIATAN*\n\n*Hari/Tanggal:* {tanggal}\n*Waktu:* {waktu}\n*Rincian:* {rincian}\n*Lokasi:* {lokasi}"}
+                    placeholder={'*JUDUL LAPORAN*\n\n*Label kolom:* {key_kolom}'}
                   />
+                  {validation.warnings.map(w => (
+                    <p key={w} className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">{w}</p>
+                  ))}
 
                 </div>
               </div>

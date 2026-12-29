@@ -14,8 +14,7 @@ import { Dropdown, DateRangePicker, Modal, ImageLightbox, useDialog, type Lightb
 import { buildBeritaAcara, buildBeritaAcaraBulk, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
 import { EditReportModal } from '@/features/report/EditReportModal';
-import { formatIsoDateId } from '@/engine/fieldCodec';
-import { buildEffectiveFields } from '@/engine/fields';
+import { formatFieldValue, type FieldRole, type FormatConfig } from '@/engine/fieldCodec';
 import { buildReportText } from '@/engine/reportText';
 import { reportMillis } from '@/lib/reportTime';
 import { syncNote, type SideEffects } from '@/lib/syncNote';
@@ -23,74 +22,26 @@ import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory, FormatField } from '@/types';
 
 type RekapItem = any;
+/** Format per subkategori dan versi yang dipakai laporan di daftar. */
+type FormatMap = Record<string, Record<number, FormatConfig>>;
 type SortKey = 'waktuSubmit' | 'reportId' | 'lokasi' | '';
 type SortDir = 'asc' | 'desc';
 
-const DEFAULT_FIELDS: Array<{ key: string; label: string }> = [
-  { key: 'lokasi', label: 'Lokasi' },
-  { key: 'pelapor', label: 'Pelapor/Petugas' },
-  { key: 'tanggal', label: 'Tanggal' },
-  { key: 'waktu', label: 'Waktu' },
-  { key: 'kronologi', label: 'Kronologi' },
-  { key: 'tindakan', label: 'Tindakan' },
-  { key: 'keterangan', label: 'Keterangan' },
+type Column = { key: string; label: string; type?: string; role?: FieldRole };
+
+/** Kolom bersama untuk daftar lintas format, diisi dari peran kolom yang dipilih admin. */
+const COMMON_COLUMNS: Column[] = [
+  { key: 'lokasi', label: 'Lokasi', type: 'location', role: 'lokasi' },
+  { key: 'tanggal', label: 'Tanggal', type: 'date', role: 'tanggal' },
+  { key: 'pelapor', label: 'Pelapor', role: 'pelapor' },
 ];
 
-function getVal(it: RekapItem, key: string): string {
-  if (!key) return '';
-  const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
-  const normKey = String(key).toLowerCase().trim();
-  const pick = (obj: any) => {
-    if (!obj || typeof obj !== 'object') return undefined;
-    if (obj[key] !== undefined && obj[key] !== null && String(obj[key]).trim() !== '') return obj[key];
-    if (obj[normKey] !== undefined && obj[normKey] !== null && String(obj[normKey]).trim() !== '') return obj[normKey];
-    // case-insensitive exact match
-    for (const [k, v] of Object.entries(obj)) {
-      if (k.toLowerCase() === normKey && v !== undefined && v !== null && String(v).trim() !== '') return v;
-    }
-    return undefined;
-  };
-  // Nilai kolom adalah sumber kebenaran; akar dokumen hanya memuat ringkasan.
-  let v = pick(dv) ?? pick(it) ?? pick(it?.fields) ?? pick(it?.parsed);
-
-  // semantic alias fallback (for common naming differences)
-  if ((v === undefined || v === null || String(v).trim() === '') && normKey) {
-    const aliases: Record<string, RegExp[]> = {
-      pelapor: [/pelapor/, /yang.?melapor/, /melaporkan/, /petugas/],
-      waktu: [/^waktu$/, /^jam$/, /jam_kejadian/, /waktu_kejadian/, /pukul/],
-      tanggal: [/^tanggal$/, /^tgl$/, /hari_tanggal/, /tanggal_kejadian/],
-      lokasi: [/^lokasi$/, /alamat/, /tempat/, /lokasi_kejadian/],
-      kronologi: [/kronolog/, /uraian_kejadian/],
-      tindakan: [/tindakan/, /penanganan/, /upaya/],
-      keterangan: [/keterangan/, /catatan/],
-    };
-    const patterns = aliases[normKey] || [];
-    if (patterns.length) {
-      const findIn = (obj: any) => {
-        if (!obj || typeof obj !== 'object') return undefined;
-        for (const [k, val] of Object.entries(obj)) {
-          if (val === undefined || val === null || String(val).trim() === '') continue;
-          const lk = k.toLowerCase();
-          if (patterns.some((re) => re.test(lk))) return val;
-        }
-        return undefined;
-      };
-      v = findIn(dv) ?? findIn(it?.parsed) ?? findIn(it);
-    }
-  }
-
-  if (v === null || v === undefined) return '';
-  if (Array.isArray(v)) return v.join(', ');
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
-}
-
-function formatCellValue(key: string, value: string): string {
-  if (!value.trim()) return '';
-  if (/tanggal|tgl|date/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
-    return formatIsoDateId(value.trim());
-  }
-  return value;
+function getVal(it: RekapItem, column: Column): string {
+  // Laporan sebelum ada `dynamicValues` menyimpan isian di akar dokumen.
+  const source = column.role ? it : it.dynamicValues || it.parsed?.dynamic || it;
+  const value = source[column.key];
+  if (value === null || value === undefined) return '';
+  return formatFieldValue({ key: column.key, type: column.type }, value);
 }
 
 type ViewMode = 'table' | 'cards';
@@ -154,7 +105,7 @@ interface DetailModalProps {
   item: RekapItem | null;
   cats: ReportCategory[];
   subs: ReportSubcategory[];
-  formatFields: Array<{ key: string; label: string }>;
+  fields: Column[];
   onClose: () => void;
   onEdit: (item: RekapItem) => void;
   onTrash: (item: RekapItem) => void;
@@ -164,18 +115,11 @@ interface DetailModalProps {
   loadPrintSet: () => Promise<any>;
 }
 
-function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash, onWa, onPrintBA, onOpenPhotos }: DetailModalProps) {
+function DetailModal({ item, cats, subs, fields: ownFields, onClose, onEdit, onTrash, onWa, onPrintBA, onOpenPhotos }: DetailModalProps) {
   if (!item) return null;
   const catName = cats.find(c => c.id === item.categoryId)?.name || item.categoryId || '-';
   const subName = subs.find(s => s.id === item.subcategoryId)?.name || item.subcategoryId || '-';
-  const sub = subs.find(s => s.id === item.subcategoryId);
-  const fields = (sub?.format?.fields?.length
-    ? sub.format.fields.map((f: any) => ({ key: f.key, label: f.label || f.key }))
-    : (item?.formatFields?.length
-      ? item.formatFields.map((f: any) => ({ key: f.key || f.label, label: f.label || f.key }))
-      : (Object.keys(item?.dynamicValues || item?.parsed?.dynamic || {}).length
-        ? Object.keys(item?.dynamicValues || item?.parsed?.dynamic || {}).map((k) => ({ key: k, label: k }))
-        : (formatFields?.length ? formatFields : DEFAULT_FIELDS))));
+  const fields = ownFields.length ? ownFields : COMMON_COLUMNS;
   const lat = Number(item.lat ?? item.latitude);
   const lng = Number(item.lng ?? item.longitude);
   const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
@@ -220,8 +164,8 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
               <table className="w-full text-sm">
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {fields.map((f: { key: string; label: string }) => {
-                    const val = formatCellValue(f.key, getVal(item, f.key));
+                  {fields.map(f => {
+                    const val = getVal(item, f);
                     return (
                       <tr key={f.key} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20">
                         <td className="px-4 py-2.5 font-semibold text-slate-600 dark:text-slate-300 w-[40%] align-top text-[13px]">{f.label}</td>
@@ -307,12 +251,24 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
   );
 }
 
+/** Format milik laporan itu sendiri, bukan format subkategori yang sekarang berlaku. */
+function formatOfItem(item: RekapItem, formats: FormatMap): FormatConfig {
+  const own = formats[item.subcategoryId]?.[item.formatVersion];
+  if (own) return own;
+  if (item.formatFields?.length) return { fields: item.formatFields };
+  return { fields: Object.keys(item.dynamicValues || item.parsed?.dynamic || {}).map(key => ({ key, label: key })) };
+}
+
+const answersOf = (item: RekapItem): Record<string, unknown> => item.dynamicValues || item.parsed?.dynamic || {};
+
 export default function Rekap() {
   const { token, isSuper, user } = useAuth();
   const dialog = useDialog();
   const [cats, setCats] = useState<ReportCategory[]>([]);
   const [subs, setSubs] = useState<ReportSubcategory[]>([]);
   const [items, setItems] = useState<RekapItem[]>([]);
+  const [formats, setFormats] = useState<FormatMap>({});
+  const [version, setVersion] = useState('');
   const [catId, setCatId] = useState('');
   const [subId, setSubId] = useState('');
   const [dateRange, setDateRange] = useState<{ start: string; end: string }>({ start: '', end: '' });
@@ -369,8 +325,9 @@ export default function Rekap() {
       if (subId) qs.set('subcategoryId', subId);
       if (dateRange.start) qs.set('start', dateRange.start);
       if (dateRange.end) qs.set('end', dateRange.end);
-      const r = await api<{ success: true; items: RekapItem[] }>(`/api/admin/rekap?${qs}`, { headers: authHeaders(token) });
+      const r = await api<{ success: true; items: RekapItem[]; formats?: FormatMap }>(`/api/admin/rekap?${qs}`, { headers: authHeaders(token) });
       setItems(r.items || []);
+      setFormats(r.formats || {});
       setSelRows(new Set());
     } catch (e: any) { setErr(e.message); } finally { setLoading(false); }
   }, [catId, subId, dateRange.start, dateRange.end, token]);
@@ -379,50 +336,61 @@ export default function Rekap() {
 
   const selectedSub = useMemo(() => subs.find(s => s.id === subId) || null, [subs, subId]);
 
-  const formatFields = useMemo((): Array<{ key: string; label: string; type?: string }> => {
-    if (selectedSub?.format?.fields?.length) {
-      return selectedSub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
-    }
-    // Tanpa subkategori spesifik: tampilkan kolom umum saja agar tidak kosong/mismatch antar format.
-    return [
-      { key: 'lokasi', label: 'Lokasi', type: 'location' },
-      { key: 'tanggal', label: 'Tanggal', type: 'date' },
-      { key: 'pelapor', label: 'Pelapor/Petugas' },
-    ];
-  }, [selectedSub]);
+  /** Versi format pada laporan subkategori terpilih, terbaru lebih dulu. */
+  const versions = useMemo(() => {
+    if (!subId) return [];
+    const count = new Map<number, number>();
+    for (const it of items) if (it.subcategoryId === subId) count.set(Number(it.formatVersion) || 0, (count.get(Number(it.formatVersion) || 0) || 0) + 1);
+    return [...count].sort((a, b) => b[0] - a[0]);
+  }, [items, subId]);
+  useEffect(() => { setVersion(''); }, [subId]);
 
-  /** Kolom edit mengikuti format terkini; laporan lama tanpa format memakai kolom saat dikirim. */
-  const editFields = useMemo((): FormatField[] => {
-    if (!editItem) return [];
-    const sub = subs.find((s) => s.id === editItem.subcategoryId);
-    if (sub) return buildEffectiveFields(sub.format?.template, sub.format, sub.slug).map(f => ({ ...f, aliases: f.aliases || [] }));
-    if (editItem.formatFields?.length) return editItem.formatFields;
-    return Object.keys(editItem.dynamicValues || editItem.parsed?.dynamic || {}).map((key) => ({ key, label: key, aliases: [] }));
-  }, [editItem, subs]);
+  const formatFields = useMemo((): Column[] => {
+    const column = (f: { key: string; label?: string; type?: string }): Column => ({ key: f.key, label: f.label || f.key, type: f.type });
+    if (version) {
+      const sample = items.find(it => String(Number(it.formatVersion) || 0) === version);
+      if (sample) return formatOfItem(sample, formats).fields.map(column);
+    }
+    if (selectedSub?.format?.fields?.length) {
+      const columns = selectedSub.format.fields.map(column);
+      // Kolom dari format lama tetap tampil selama masih ada laporan yang mengisinya.
+      for (const it of items) {
+        if (it.subcategoryId !== selectedSub.id || Number(it.formatVersion) === (selectedSub.format.version || 1)) continue;
+        for (const f of formatOfItem(it, formats).fields) {
+          if (!columns.some(c => c.key === f.key) && String(answersOf(it)[f.key] ?? '').trim()) columns.push({ ...column(f), label: `${f.label || f.key} (format lama)` });
+        }
+      }
+      return columns;
+    }
+    return COMMON_COLUMNS;
+  }, [selectedSub, items, formats, version]);
+
+  const editFields = useMemo((): FormatField[] =>
+    (editItem ? formatOfItem(editItem, formats).fields.map(f => ({ ...f, aliases: f.aliases || [] })) : []), [editItem, formats]);
 
   const catName = useCallback((id: string) => cats.find(c => c.id === id)?.name || id || '-', [cats]);
   const subName = useCallback((id: string) => subs.find(s => s.id === id)?.name || id || '-', [subs]);
 
   const filtered = useMemo(() => {
-    let rows = [...items];
+    let rows = version ? items.filter(it => String(Number(it.formatVersion) || 0) === version) : [...items];
     if (q.trim()) {
       const needle = q.trim().toLowerCase();
       rows = rows.filter(it =>
         [it.reportId, it.lokasi, it.pelapor, it.tanggal, catName(it.categoryId), subName(it.subcategoryId), it.status]
           .filter(Boolean).join(' ').toLowerCase().includes(needle)
-        || formatFields.some(f => getVal(it, f.key).toLowerCase().includes(needle))
+        || formatFields.some(f => getVal(it, f).toLowerCase().includes(needle))
       );
     }
     if (sortKey) {
       rows = rows.sort((a, b) => {
         if (sortKey === 'waktuSubmit') return (reportMillis(a) - reportMillis(b)) * (sortDir === 'asc' ? 1 : -1);
-        const av = String(getVal(a, sortKey) || a[sortKey] || '');
-        const bv = String(getVal(b, sortKey) || b[sortKey] || '');
+        const av = String(a[sortKey] || '');
+        const bv = String(b[sortKey] || '');
         return sortDir === 'asc' ? av.localeCompare(bv, 'id') : bv.localeCompare(av, 'id');
       });
     }
     return rows;
-  }, [items, q, sortKey, sortDir, catName, subName, formatFields]);
+  }, [items, q, sortKey, sortDir, catName, subName, formatFields, version]);
 
   const gpsCount = useMemo(() => items.filter(it => Number.isFinite(Number(it.lat ?? it.latitude)) && Number.isFinite(Number(it.lng ?? it.longitude))).length, [items]);
   const photoCount = useMemo(() => items.reduce((n, it) => n + (Number(it.jumlahFoto) || 0), 0), [items]);
@@ -471,7 +439,7 @@ export default function Rekap() {
       const cells = [
         String(idx + 1), it.reportId || '-', it.waktuSubmit || '-',
         ...(!subId ? [catName(it.categoryId), subName(it.subcategoryId)] : []),
-        ...formatFields.map(f => `"${formatCellValue(f.key, getVal(it, f.key)).replace(/"/g, '""')}"`),
+        ...formatFields.map(f => `"${getVal(it, f).replace(/"/g, '""')}"`),
         String(it.jumlahFoto ?? 0),
         String(Number.isFinite(Number(it.lat)) && Number.isFinite(Number(it.lng)) ? `${Number(it.lat).toFixed(6)},${Number(it.lng).toFixed(6)}` : '-'),
       ];
@@ -497,10 +465,10 @@ export default function Rekap() {
   function dialog_no_photos() { setErr('Tidak ada foto/tautan Drive untuk laporan ini.'); }
 
   const buildWaFor = useCallback((it: RekapItem) => {
-    const subMeta = subs.find(s => s.id === it.subcategoryId);
-    const fields = subMeta?.format?.fields || [];
+    const format = formatOfItem(it, formats);
+    const { fields } = format;
     const values: Record<string, string> = {};
-    for (const f of fields) values[f.key] = getVal(it, f.key);
+    for (const f of fields) values[f.key] = getVal(it, { key: f.key, label: f.label, type: f.type });
     const meta = {
       reportId: String(it.reportId || ''),
       jumlahFoto: String(it.jumlahFoto ?? 0),
@@ -508,41 +476,27 @@ export default function Rekap() {
       tanggalSubmit: String(it.waktuSubmit || it.tanggal || ''),
       kategori: catName(it.categoryId), subkategori: subName(it.subcategoryId),
     };
-    const text = fields.length ? buildReportText(fields, values, subMeta?.format, meta) : '';
+    const text = fields.length ? buildReportText(fields, values, format, meta) : '';
     const photosLine = it.folderDrive ? `*Dokumentasi (${it.jumlahFoto ?? 0} foto):*\n${it.folderDrive}` : '';
     if (text) return [text, photosLine].filter(Boolean).join('\n\n');
-    return String(it.rawText || getVal(it, 'lokasi') || it.reportId || 'Laporan SADEWA');
-  }, [subs, catName, subName]);
+    return String(it.rawText || it.reportId || 'Laporan SADEWA');
+  }, [formats, catName, subName]);
 
   const openWaFor = useCallback((it: RekapItem) => {
     window.open(`https://wa.me/?text=${encodeURIComponent(buildWaFor(it))}`, '_blank', 'noopener,noreferrer');
   }, [buildWaFor]);
 
   const baFieldsFor = useCallback((it: RekapItem) => {
-    const sub = subs.find((s) => s.id === it?.subcategoryId);
-    if (sub?.format?.fields?.length) {
-      return sub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
-    }
-    if (Array.isArray(it?.formatFields) && it.formatFields.length) {
-      return it.formatFields
-        .map((f: any) => ({ key: String(f?.key || f?.label || ''), label: String(f?.label || f?.key || ''), type: f?.type }))
-        .filter((f: { key: string }) => f.key);
-    }
-    const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
-    const keys = Object.keys(dv);
-    if (keys.length) return keys.map((k) => ({ key: k, label: k }));
-    return formatFields.map((f) => ({ key: f.key, label: f.label, type: f.type }));
-  }, [subs, formatFields]);
-
-  const baValueFor = useCallback((it: RekapItem, key: string) => formatCellValue(key, getVal(it, key)), []);
+    const { fields } = formatOfItem(it, formats);
+    return fields.map(f => ({ key: f.key, label: f.label || f.key, type: f.type }));
+  }, [formats]);
 
   const baMetaFor = useCallback((it: RekapItem) => ({
     catName: catName(it.categoryId),
     subName: subName(it.subcategoryId),
     fields: baFieldsFor(it),
-    getValue: baValueFor,
     token: token || '',
-  }), [catName, subName, baFieldsFor, baValueFor, token]);
+  }), [catName, subName, baFieldsFor, token]);
 
   const printBA = useCallback(async (it: RekapItem) => {
     const ps = await loadPrintSet(it.categoryId, true);
@@ -676,8 +630,8 @@ export default function Rekap() {
                 end: dateRange.end,
                 scope: scopeNote || undefined,
                 showCategory: !subId,
-                fields: formatFields.map(f => ({ key: f.key, label: f.label })),
-                getValue: (it: RekapItem, key: string) => formatCellValue(key, getVal(it, key)),
+                fields: formatFields,
+                getValue: (it: RekapItem, column) => getVal(it, column as Column),
                 catNameFor: (it: RekapItem) => catName(it.categoryId),
                 subNameFor: (it: RekapItem) => subName(it.subcategoryId),
               }, ps, opt),
@@ -703,6 +657,17 @@ export default function Rekap() {
           <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Subkategori</span>
           <div className="mt-0.5 w-full sm:min-w-[180px]"><Dropdown value={subId} onChange={setSubId} options={subOpts} /></div>
         </div>
+        {versions.length > 1 ? (
+          <div className="block w-full sm:w-auto">
+            <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Versi Format</span>
+            <div className="mt-0.5 w-full sm:min-w-[180px]">
+              <Dropdown value={version} onChange={setVersion} options={[
+                { value: '', label: 'Semua versi' },
+                ...versions.map(([v, n]) => ({ value: String(v), label: `${v ? `Versi ${v}${v === (selectedSub?.format?.version || 1) ? ' (terbaru)' : ''}` : 'Tanpa versi'} · ${n} laporan` })),
+              ]} />
+            </div>
+          </div>
+        ) : null}
         <div className="block w-full sm:w-auto">
           <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Rentang Tanggal</span>
           <div className="mt-0.5"><DateRangePicker start={dateRange.start} end={dateRange.end} onChange={setDateRange} /></div>
@@ -804,9 +769,8 @@ export default function Rekap() {
                       <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 whitespace-nowrap text-slate-500 text-[12px]">{it.waktuSubmit || '-'}</td>
                       {!subId && <td className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-[12px] text-slate-600 dark:text-slate-300 whitespace-nowrap">{catName(it.categoryId)} / {subName(it.subcategoryId)}</td>}
                       {formatFields.map((f) => {
-                        const rawVal = getVal(it, f.key) || (f.key === 'tanggal' ? it.tanggal : f.key === 'lokasi' ? it.lokasi : f.key === 'pelapor' ? it.pelapor : '') || '';
-                        const displayVal = formatCellValue(f.key, rawVal);
-                        const isLoc = (f as any).type === 'location' || /^lokasi$/.test(f.key);
+                        const displayVal = getVal(it, f);
+                        const isLoc = f.type === 'location';
                         return (
                           <td key={f.key} className="px-3 py-2.5 border-b border-r border-slate-100 dark:border-slate-800/80 text-slate-700 dark:text-slate-300 max-w-[260px]">
                             <div className="line-clamp-3 whitespace-pre-wrap break-words" title={displayVal}>
@@ -881,7 +845,7 @@ export default function Rekap() {
                     </div>
                     <div className="px-4 py-3 space-y-2 min-w-0">
                       {topFields.map(f => {
-                        const val = formatCellValue(f.key, getVal(it, f.key));
+                        const val = getVal(it, f);
                         if (!val) return null;
                         return (
                           <div key={f.key} className="text-xs min-w-0">
@@ -918,7 +882,7 @@ export default function Rekap() {
         item={detailItem}
         cats={cats}
         subs={subs}
-        formatFields={formatFields}
+        fields={detailItem ? formatOfItem(detailItem, formats).fields.map(f => ({ key: f.key, label: f.label || f.key })) : []}
         onClose={() => setDetailItem(null)}
         onEdit={(it) => { setDetailItem(null); openEdit(it); }}
         onTrash={(it) => { setDetailItem(null); setTrashItem(it); }}

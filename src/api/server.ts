@@ -29,6 +29,7 @@ import { getFirestore as getDb } from '../engine/server/firebase';
 import { getMainFolderId, withDriveFallback, withSheetsFallback } from '../engine/server/googleAuth';
 import { ApiError, checkRateLimit, ok, route, str } from '../engine/server/http';
 import { prepareSubmission, submitReport, uploadPhoto } from '../engine/server/submitCore';
+import { deleteSubcategory, formatUsage, saveSubcategory } from './formats';
 import { registerReportRoutes } from './reports';
 
 // Env lokal: .env admin, lalu .env SADEWA di folder sebelah. Di Vercel env sudah tersedia.
@@ -606,6 +607,7 @@ async function createApp(): Promise<express.Express> {
       };
       const placeholder = safeStr(raw?.placeholder, 160);
       const helper = safeStr(raw?.helper, 240);
+      if (['lokasi', 'tanggal', 'pelapor'].includes(raw?.role) && !fields.some(f => f.role === raw.role)) field.role = raw.role;
       if (placeholder) field.placeholder = placeholder;
       if (helper) field.helper = helper;
       if (['select','radio','checklist','table'].includes(type) && options.length) field.options = options;
@@ -694,42 +696,43 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       res.json({ success: true, id: ref.id });
     } catch (e: any) { console.warn('[subcategories:create]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menyimpan subkategori.' }); }
   });
+  app.get('/api/admin/subcategories/:id/format-usage', auth, async (req: any, res) => {
+    const { status, body } = await route(async () => {
+      const id = String(req.params.id);
+      const existing = (await getDb().collection('report_subcategories').doc(id).get()).data();
+      if (existing && !canAccessCategory(req, String(existing.categoryId || ''))) throw new ApiError('Akses ditolak untuk subkategori ini.', 403, 'forbidden');
+      return ok(await formatUsage(id));
+    });
+    res.status(status).json(body);
+  });
   app.put('/api/admin/subcategories/:id', auth, async (req: any, res) => {
-    try {
-      const db = getDb();
+    const { status, body: result } = await route(async () => {
       const id = String(req.params.id || '').trim();
-      const ref = db.collection('report_subcategories').doc(id);
-      const snap = await ref.get();
-      if (!snap.exists) return res.status(404).json({ success: false, message: 'Subkategori tidak ditemukan.' });
-      const existing = snap.data() as any;
-      const categoryId = String(existing?.categoryId || '');
-
-      if (req.session?.role !== 'superadmin') {
-        if (!canAccessCategory(req, categoryId)) {
-          return res.status(403).json({ success: false, message: 'Akses ditolak untuk subkategori ini.' });
-        }
-        // Admin scope: hanya boleh ubah format/template.
-        const body = req.body || {};
-        const allowed: any = { updatedAt: FieldValue.serverTimestamp() };
-        if (Object.prototype.hasOwnProperty.call(body, 'format')) allowed.format = safeFormat(body?.format);
-        if (Object.prototype.hasOwnProperty.call(body, 'config')) allowed.config = safeConfig(body?.config);
-        if (Object.keys(allowed).length <= 1) return res.status(400).json({ success: false, message: 'Tidak ada perubahan format yang valid.' });
-        await ref.set(allowed, { merge: true });
-        return res.json({ success: true });
-      }
-
       const body = req.body || {};
-      const p = subPayload(body, false); delete p.categoryId; // jangan pindah kategori via edit biasa
-      await ref.set(p, { merge: true });
-      res.json({ success: true });
-    } catch (e: any) { console.warn('[subcategories:update]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menyimpan subkategori.' }); }
+      const snap = await getDb().collection('report_subcategories').doc(id).get();
+      if (!snap.exists) throw new ApiError('Subkategori tidak ditemukan.', 404, 'not_found');
+      if (!canAccessCategory(req, String(snap.data()?.categoryId || ''))) throw new ApiError('Akses ditolak untuk subkategori ini.', 403, 'forbidden');
+
+      let payload: any;
+      if (req.session?.role === 'superadmin') {
+        payload = subPayload(body, false);
+        delete payload.categoryId; // jangan pindah kategori via edit biasa
+      } else {
+        // Admin scope: hanya boleh ubah format/template.
+        payload = { updatedAt: FieldValue.serverTimestamp() };
+        if (Object.prototype.hasOwnProperty.call(body, 'format')) payload.format = safeFormat(body.format);
+        if (Object.prototype.hasOwnProperty.call(body, 'config')) payload.config = safeConfig(body.config);
+        if (Object.keys(payload).length <= 1) throw new ApiError('Tidak ada perubahan format yang valid.', 400, 'no_change');
+      }
+      return ok(await saveSubcategory(id, payload, { newSheet: body.newSheet === true, baseVersion: Number(body.format?.version) || 0 }));
+    });
+    res.status(status).json(result);
   });
   app.delete('/api/admin/subcategories/:id', auth, superOnly, async (req, res) => {
     try {
-      const db = getDb();
       const id = String(req.params.id || '').trim();
       if (!id) return res.status(400).json({ success: false, message: 'ID subkategori tidak valid.' });
-      await db.collection('report_subcategories').doc(id).delete();
+      await deleteSubcategory(id);
       res.json({ success: true, message: 'Subkategori dihapus.' });
     } catch (e: any) { console.warn('[subcategories:delete]', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menghapus subkategori.' }); }
   });
@@ -799,234 +802,6 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
   app.post('/api/admin/drive/empty-trash', auth, superOnly, async (req, res) => handleDriveEmptyTrash(req as any, res as any));
 
   registerReportRoutes(app, auth, superOnly);
-
-  // Bootstrap default categories/subcategories (superadmin). Data default DI-HARDCODE di sini
-  // sengaja hanya sebagai SEED ke Firestore (sumber kebenaran runtime = Firestore), bukan dipakai app.
-  app.post('/api/admin/bootstrap-defaults', auth, superOnly, async (_req, res) => {
-    try {
-      const db = getDb();
-      const catSnap = await db.collection('report_categories').limit(1).get();
-      if (!catSnap.empty) return res.json({ success: true, message: 'Kategori sudah ada.' });
-
-      // Template WA lengkap (seed) — dipakai SadewaForm via Firestore format.template
-      const TPL_KEBAKARAN = `Kepada,Yth. Kepala Satuan Polisi Pamong Praja Kabupaten Ponorogo di - *PONOROGO* .
-
-*Mohon ijin Melaporkan Hasil Pelaksanaan Kegiatan,* • Pemadaman Kebakaran ( [OBJEK KEBAKARAN] )
-
-*HARI DAN TANGGAL PELAKSANAAN :*• [Hari], [Tanggal] [Bulan] [Tahun].
-
-*LAPORAN MASUK :* • [HH.MM] Wib.
-*WAKTU BERANGKAT :*• [HH.MM] Wib.
-*TIBA DILOKASI :*• [HH.MM] Wib.
-*MULAI KEGIATAN :*  • [HH.MM] Wib.
-*SELESAI KEGIATAN :*• [HH.MM] Wib.
-*TIBA KEMBALI DI MAKO :*• [HH.MM] Wib.
-
-*LOKASI :*• [Alamat lengkap lokasi].
-GPS [Lintang]⁰S, [Bujur]⁰E
-
-*JARAK TEMPUH PERJALANAN :* • [Jarak] Km
-*ESTIMASI WAKTU PERJALANAN :*• [Durasi] Menit
-*PEMBERI INFORMASI ( PELAPOR / PEMOHON ) :*• [Nama]
-*PEMILIK :*• [Nama / Umum]
-*JUMLAH PENGHUNI RUMAH YANG TERDAMPAK :* • [Jumlah / -]
-*LUAS AREA:*• [Luas]
-*KORBAN :*• [Nihil / Keterangan]
-*KENDALA :*• [Nihil / Keterangan]
-
-*PENYEBAB:*• [Penyebab]
-*Kronologi* [Uraian kronologi]
-*PERKIRAAN KERUGIAN:*• [Kerugian]
-*PERKIRAAN HARTA BENDA YANG TERSELAMATKAN:*• [Harta benda]
-*Areal yang terbakar*: • [Luas]
-
-*TINDAKAN* [Uraian tindakan]
- *RINCIAN KEGIATAN :*• Menindak lanjuti laporan, Regu [A/B/C/D/E] Satpol PP Ponorogo melaksanakan pemadaman [uraian].
-
-*JUMLAH UNIT KENDARAKAN YANG DIGUNAKAN :* [Jumlah] unit
-• [Kendaraan dan nomor]
-*PERSONIL YANG TERLIBAT :*• Personil Regu [A/B/C/D/E] Satpol PP.
-• [Personil lainnya]
-
-Pelaksanaan kegiatan tersebut sampai dengan selesai berjalan aman dan lancar.
-*DOKUMENTASI TERLAMPIR*
-
-Demikian yang dapat kami laporkan untuk menjadikan periksa, dan apabila ada perkembangan informasi dilapangan dapat dilaporkan kembali.
-
-*YANG MELAPORKAN :*_ *[NAMA PELAPOR]*_Komandan Regu [A/B/C/D/E] Satpol PP Ponorogo.
- *TEMBUSAN*1. Dir Pol PP Kemendagri.2. Kasatpol PP Prov. Jatim.`;
-      const TPL_ODNK = `Kepada,Yth. Kepala Satuan Polisi Pamong Praja Kabupaten Ponorogo di - *PONOROGO* .
-
-*Mohon ijin Melaporkan Hasil Pelaksanaan Kegiatan Sebagai Berikut :* *OBJEK :*• [Jenis kejadian/objek non-kebakaran]
-
-*HARI DAN TANGGAL PELAKSANAAN :*• [Hari], [Tanggal] [Bulan] [Tahun].
-
-*LAPORAN MASUK :* • [HH.MM] Wib.
-*WAKTU BERANGKAT :*• [HH.MM] Wib.
-*TIBA DILOKASI :*• [HH.MM] Wib.
-*MULAI KEGIATAN :*  • [HH.MM] Wib.
-*SELESAI KEGIATAN :*• [HH.MM] Wib.
-*TIBA KEMBALI DI MAKO :*• [HH.MM] Wib.
-
-*LOKASI :*• [Alamat lengkap lokasi].
-GPS [Lintang]⁰S, [Bujur]⁰E
-
-*JARAK TEMPUH PERJALANAN :* • [Jarak] Km
-*ESTIMASI WAKTU PERJALANAN :*• [Durasi] Menit
-*PELAPOR / PEMOHON :*• [Nama]
-*PEMILIK :*• [Nama / Umum]
-*JUMLAH PENGHUNI :*• [Jumlah / -]
-*KORBAN :*• [Nihil / Keterangan]
-
-*PENYEBAB:*• [Penyebab / -]
-*Kronologi* [Uraian kronologi]
-
-*RINCIAN KEGIATAN :*• Menindak lanjuti laporan, Regu [A/B/C/D/E] Satpol PP Ponorogo melaksanakan [evakuasi/rescue/penanganan].
-*TINDAKAN* [Uraian tindakan]
-
-*JUMLAH UNIT KENDARAKAN YANG DIGUNAKAN :* [Jumlah] unit
-• [Kendaraan dan nomor]
-*KENDALA :*• [Nihil / Keterangan]
-*PERSONIL YANG TERLIBAT :*• Personil Regu [A/B/C/D/E] Satpol PP.
-• [Personil lainnya]
-
-Pelaksanaan kegiatan tersebut sampai dengan selesai berjalan aman dan lancar.
-*DOKUMENTASI TERLAMPIR*
-
-Demikian yang dapat kami laporkan untuk menjadikan periksa, dan apabila ada perkembangan informasi dilapangan dapat dilaporkan kembali.
-
-*YANG MELAPORKAN :*_ *[NAMA PELAPOR]*_Komandan Regu [A/B/C/D/E] Satpol PP Ponorogo.
- *TEMBUSAN*1. Dir Pol PP Kemendagri.2. Kasatpol PP Prov. Jatim.`;
-      const TPL_PIKET = `Kepada. Yth. 
-Kepala Satuan Polisi Pamong Praja Kabupaten Ponorogo
-
-Berikut Kami Melaporkan Hasil Pelaksanaan Kegiatan Piket Mako Sebagai Berikut :
-Hari Pelaksanaan Dan Lokasi Kegiatan :
-
-- Hari : [Hari]
-- Tanggal : [Tanggal]
-- Jam : [Jam]
-- Lokasi : 
-[Rincian lokasi]
-- Rincian Kegiatan :  
-[Rincian kegiatan]
-
-   Personil regu [Regu]
-
-1. [Nama personil]
-
-Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.
-
-Yang melaporkan
-[Nama pelapor]
-
-Tembusan :
-1. Dir Pol PP Kemendagri
-2. Kasatpol PP Prov Jatim.`;
-
-      const TPL_KENDARAAN = `LAPORAN PEMAKAIAN KENDARAAN 
-
-Kepada. Yth.  
-Kepala Satuan Polisi Pamong Praja Kabupaten Ponorogo
- 
-Berikut Kami Sampaikan Laporan  kondisi Kendaraan Operasional Satpol PP Kab. Ponorogo
-
-Jenis            : [Jenis Kendaraan]
-Nopol           : [Nomor Polisi]
-Kondisi        :  [Kondisi Kendaraan]
-
-- Hari      : [Hari]
-- Tgl       : [Tanggal]
-- Waktu     : [Waktu]
- 
-Demikian Yang Dapat Kami Laporkan Untuk Menjadikan Periksa.
-
-Yang melaporkan
-
-[Nama Pelapor]`;
-
-      const FIELDS_KEBAKARAN = [
-        { key: 'objek', label: 'Objek', aliases: ['OBJEK', 'Objek Kebakaran', 'JENIS KEJADIAN'], required: true },
-        { key: 'hari_tanggal', label: 'Hari dan Tanggal Pelaksanaan', aliases: ['HARI DAN TANGGAL PELAKSANAAN', 'HARI, TANGGAL PELAKSANAAN', 'HARI, TANGGAL', 'Hari, Tanggal'], required: true },
-        { key: 'laporan_masuk', label: 'Laporan Masuk', aliases: ['LAPORAN MASUK', 'Waktu masuk'], required: true, type: 'time' },
-        { key: 'waktu_berangkat', label: 'Waktu Berangkat', aliases: ['WAKTU BERANGKAT', 'Berangkat'], required: true, type: 'time' },
-        { key: 'tiba_dilokasi', label: 'Tiba di Lokasi', aliases: ['TIBA DILOKASI', 'Tiba Di Lokasi'], required: true, type: 'time' },
-        { key: 'mulai_kegiatan', label: 'Mulai Kegiatan', aliases: ['MULAI KEGIATAN'], required: true, type: 'time' },
-        { key: 'selesai_kegiatan', label: 'Selesai Kegiatan', aliases: ['SELESAI KEGIATAN'], required: true, type: 'time' },
-        { key: 'tiba_kembali_di_mako', label: 'Tiba Kembali di Mako', aliases: ['TIBA KEMBALI DI MAKO', 'KEMBALI KE MAKO', 'Kembali ke Mako'], required: true, type: 'time' },
-        { key: 'lokasi', label: 'Lokasi', aliases: ['LOKASI', 'Alamat', 'LOKASI KEJADIAN'], required: true, type: 'multiline' },
-        { key: 'jarak_tempuh', label: 'Jarak Tempuh Perjalanan', aliases: ['JARAK TEMPUH PERJALANAN', 'JARAK TEMPUH'], required: false },
-        { key: 'estimasi_waktu', label: 'Estimasi Waktu Perjalanan', aliases: ['ESTIMASI WAKTU PERJALANAN', 'ESTIMASI WAKTU', 'ESTIMAS WAKTU PERJALANAN'], required: false },
-        { key: 'pelapor', label: 'Pemberi Informasi (Pelapor/Pemohon)', aliases: ['PEMBERI INFORMASI ( PELAPOR / PEMOHON )', 'PEMBERI INFORMASI', 'PELAPOR', 'PEMOHON', 'PELAPOR / PEMOHON'], required: true },
-        { key: 'pemilik', label: 'Pemilik', aliases: ['PEMILIK'], required: false },
-        { key: 'jumlah_penghuni', label: 'Jumlah Penghuni', aliases: ['JUMLAH PENGHUNI RUMAH YANG TERDAMPAK', 'JUMLAH PENGHUNI'], required: false },
-        { key: 'luas_area', label: 'Luas Area', aliases: ['LUAS AREA', 'Areal yang terbakar', 'AREAL YANG TERBAKAR'], required: false },
-        { key: 'korban', label: 'Korban', aliases: ['KORBAN'], required: false },
-        { key: 'kendala', label: 'Kendala', aliases: ['KENDALA'], required: false },
-        { key: 'penyebab', label: 'Penyebab', aliases: ['PENYEBAB', 'PENYEBAB KEBAKARAN'], required: false, type: 'multiline' },
-        { key: 'kronologi', label: 'Kronologi', aliases: ['KRONOLOGI', 'KRONOLOGI KEJADIAN'], required: false, type: 'multiline' },
-        { key: 'kerugian', label: 'Perkiraan Kerugian', aliases: ['PERKIRAAN KERUGIAN', 'KERUGIAN'], required: false },
-        { key: 'harta_terselamatkan', label: 'Perkiraan Harta Benda yang Terselamatkan', aliases: ['PERKIRAAN HARTA BENDA YANG TERSELAMATKAN', 'HARTA BENDA YANG TERSELAMATKAN'], required: false },
-        { key: 'tindakan', label: 'Tindakan', aliases: ['TINDAKAN'], required: false, type: 'multiline' },
-        { key: 'rincian_kegiatan', label: 'Rincian Kegiatan', aliases: ['RINCIAN KEGIATAN', 'Rincian Kegiatan'], required: true, type: 'multiline' },
-        { key: 'armada', label: 'Jumlah Unit Kendaraan yang Digunakan', aliases: ['JUMLAH UNIT KENDARAKAN YANG DIGUNAKAN', 'JUMLAH UNIT KENDARAAN YANG DIGUNAKAN', 'JUMLAH ARMADA YANG DIGUNAKAN'], required: false, type: 'multiline' },
-        { key: 'personil', label: 'Personil yang Terlibat', aliases: ['PERSONIL YANG TERLIBAT', 'PERSONIL', 'Personil'], required: true, type: 'multiline' },
-        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['YANG MELAPORKAN'], required: false, type: 'multiline' },
-      ];
-      const FIELDS_ODNK = [
-        { key: 'objek', label: 'Objek', aliases: ['OBJEK', 'OBJEK ODNK', 'JENIS KEJADIAN'], required: true },
-        { key: 'hari_tanggal', label: 'Hari dan Tanggal Pelaksanaan', aliases: ['HARI DAN TANGGAL PELAKSANAAN', 'HARI, TANGGAL PELAKSANAAN', 'HARI, TANGGAL', 'Hari, Tanggal'], required: true },
-        { key: 'laporan_masuk', label: 'Laporan Masuk', aliases: ['LAPORAN MASUK', 'Laporan masuk', 'Waktu masuk'], required: true, type: 'time' },
-        { key: 'waktu_berangkat', label: 'Waktu Berangkat', aliases: ['WAKTU BERANGKAT', 'Berangkat', 'Waktu berangkat'], required: false, type: 'time' },
-        { key: 'tiba_dilokasi', label: 'Tiba di Lokasi', aliases: ['TIBA DILOKASI', 'Tiba dilokasi', 'Tiba di lokasi'], required: false, type: 'time' },
-        { key: 'mulai_kegiatan', label: 'Mulai Kegiatan', aliases: ['MULAI KEGIATAN', 'Mulai Kegiatan'], required: true, type: 'time' },
-        { key: 'selesai_kegiatan', label: 'Selesai Kegiatan', aliases: ['SELESAI KEGIATAN', 'Selesai Kegiatan'], required: true, type: 'time' },
-        { key: 'tiba_kembali_di_mako', label: 'Tiba Kembali di Mako', aliases: ['TIBA KEMBALI DI MAKO', 'TIBA KEMBALI KE MAKO', 'KEMBALI KE MAKO', 'Kembali ke Mako'], required: false, type: 'time' },
-        { key: 'lokasi', label: 'Lokasi', aliases: ['LOKASI', 'Alamat', 'LOKASI KEJADIAN'], required: true, type: 'multiline' },
-        { key: 'jarak_tempuh', label: 'Jarak Tempuh Perjalanan', aliases: ['JARAK TEMPUH PERJALANAN', 'JARAK TEMPUH', 'Jarak tempuh'], required: false },
-        { key: 'estimasi_waktu', label: 'Estimasi Waktu Perjalanan', aliases: ['ESTIMASI WAKTU PERJALANAN', 'ESTIMASI WAKTU', 'Estimasi waktu perjalanan'], required: false },
-        { key: 'pelapor', label: 'Pelapor/Pemohon', aliases: ['PEMBERI INFORMASI ( PELAPOR / PEMOHON )', 'PEMBERI INFORMASI', 'PELAPOR / PEMOHON', 'PELAPOR/PEMOHON', 'PELAPOR', 'PEMOHON'], required: false },
-        { key: 'pemilik', label: 'Pemilik', aliases: ['PEMILIK'], required: false },
-        { key: 'korban', label: 'Korban', aliases: ['KORBAN'], required: false },
-        { key: 'kendala', label: 'Kendala', aliases: ['KENDALA'], required: false },
-        { key: 'kronologi', label: 'Kronologi', aliases: ['KRONOLOGI', 'KRONOLOGI KEJADIAN'], required: false, type: 'multiline' },
-        { key: 'tindakan', label: 'Tindakan', aliases: ['TINDAKAN'], required: false, type: 'multiline' },
-        { key: 'rincian_kegiatan', label: 'Rincian Kegiatan', aliases: ['RINCIAN KEGIATAN', 'Rincian Kegiatan'], required: true, type: 'multiline' },
-        { key: 'armada', label: 'Jumlah Unit Kendaraan yang Digunakan', aliases: ['JUMLAH UNIT KENDARAKAN YANG DIGUNAKAN', 'JUMLAH UNIT KENDARAAN YANG DIGUNAKAN', 'JUMLAH ARMADA YANG DIGUNAKAN'], required: false, type: 'multiline' },
-        { key: 'personil', label: 'Personil yang Terlibat', aliases: ['PERSONIL YANG TERLIBAT', 'PERSONIL', 'Personil'], required: true, type: 'multiline' },
-        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['YANG MELAPORKAN', 'Yang melaporkan'], required: false, type: 'multiline' },
-      ];
-      const FIELDS_PIKET = [
-        { key: 'hari', label: 'Hari', aliases: ['Hari', 'HARI'], required: true },
-        { key: 'tanggal', label: 'Tanggal', aliases: ['Tanggal', 'TANGGAL', 'Tgl', 'TGL'], required: true },
-        { key: 'jam', label: 'Jam', aliases: ['Jam', 'JAM', 'Waktu', 'WAKTU'], required: false },
-        { key: 'lokasi', label: 'Lokasi', aliases: ['Lokasi', 'LOKASI'], required: false, type: 'multiline' },
-        { key: 'rincian_kegiatan', label: 'Rincian Kegiatan', aliases: ['Rincian Kegiatan', 'RINCIAN KEGIATAN'], required: false, type: 'multiline' },
-        { key: 'personil', label: 'Personil', aliases: ['Personil regu', 'Personil', 'PERSONIL', 'PERSONIL YANG TERLIBAT'], required: false, type: 'multiline' },
-        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['Yang melaporkan', 'YANG MELAPORKAN'], required: false },
-      ];
-      const FIELDS_KENDARAAN = [
-        { key: 'jenis', label: 'Jenis', aliases: ['Jenis', 'JENIS', 'Jenis Kendaraan'], required: true },
-        { key: 'nopol', label: 'Nopol', aliases: ['Nopol', 'NOPOL', 'Nomor Polisi', 'No. Polisi'], required: true },
-        { key: 'kondisi', label: 'Kondisi', aliases: ['Kondisi', 'KONDISI'], required: false, type: 'multiline' },
-        { key: 'hari', label: 'Hari', aliases: ['Hari', 'HARI'], required: true },
-        { key: 'tanggal', label: 'Tgl', aliases: ['Tgl', 'TGL', 'Tanggal', 'TANGGAL'], required: true },
-        { key: 'waktu', label: 'Waktu', aliases: ['Waktu', 'WAKTU', 'Jam', 'JAM'], required: false },
-        { key: 'yang_melaporkan', label: 'Yang Melaporkan', aliases: ['Yang melaporkan', 'YANG MELAPORKAN'], required: false },
-      ];
-      const fmt = (template: string, fields: any[]) => ({ template, fields, version: 1 });
-
-      const now = FieldValue.serverTimestamp();
-      const damkar = await db.collection('report_categories').add({ name: 'DAMKAR', slug: 'damkar', description: 'Laporan Pemadam Kebakaran & Penyelamatan', order: 1, active: true, image: '1', config: { driveFolder: 'DAMKAR' }, createdAt: now, updatedAt: now });
-      const tibum = await db.collection('report_categories').add({ name: 'TIBUM', slug: 'tibum', description: 'Laporan Ketertiban Umum', order: 2, active: true, image: '3', config: { driveFolder: 'TIBUM' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: damkar.id, name: 'Kebakaran', slug: 'kebakaran', description: 'Laporan pemadaman dan penanganan kebakaran', order: 1, active: true, image: '1', format: fmt(TPL_KEBAKARAN, FIELDS_KEBAKARAN), config: { driveFolder: 'KEBAKARAN', reportSheet: 'KEBAKARAN', photoSheet: 'DOKUMENTASI KEBAKARAN', narrativeSheet: 'NARASI KEBAKARAN' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: damkar.id, name: 'ODNK (Non-Kebakaran)', slug: 'odnk', description: 'Laporan evakuasi, rescue, dan kejadian non-kebakaran', order: 2, active: true, image: '2', format: fmt(TPL_ODNK, FIELDS_ODNK), config: { driveFolder: 'ODNK', reportSheet: 'ODNK', photoSheet: 'DOKUMENTASI ODNK', narrativeSheet: 'NARASI ODNK' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Mako', slug: 'piket-mako', description: 'Laporan piket mako', order: 1, active: true, image: '4', format: fmt(TPL_PIKET, FIELDS_PIKET), config: { driveFolder: 'PIKET_MAKO', reportSheet: 'PIKET MAKO', photoSheet: 'DOKUMENTASI PIKET MAKO', narrativeSheet: 'NARASI PIKET MAKO' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Kantor', slug: 'piket-kantor', description: 'Laporan piket kantor', order: 2, active: true, image: '4', format: fmt(TPL_PIKET.replace('Piket Mako', 'Piket Kantor').replace('piket mako', 'piket kantor'), FIELDS_PIKET), config: { driveFolder: 'PIKET_KANTOR', reportSheet: 'PIKET KANTOR', photoSheet: 'DOKUMENTASI PIKET KANTOR', narrativeSheet: 'NARASI PIKET KANTOR' }, createdAt: now, updatedAt: now });
-      await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Penggunaan Kendaraan', slug: 'penggunaan-kendaraan', description: 'Laporan penggunaan kendaraan', order: 3, active: true, image: '5', format: fmt(TPL_KENDARAAN, FIELDS_KENDARAAN), config: { driveFolder: 'PENGGUNAAN_KENDARAAN', reportSheet: 'PENGGUNAAN KENDARAAN', photoSheet: 'DOKUMENTASI PENGGUNAAN KENDARAAN', narrativeSheet: 'NARASI PENGGUNAAN KENDARAAN' }, createdAt: now, updatedAt: now });
-      res.json({ success: true, message: 'Kategori default (DAMKAR, TIBUM + subkategori, template lengkap) berhasil dibuat.' });
-    } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
-  });
 
   async function ensureDriveFolder(name: string, parentId: string): Promise<{ id: string; name: string; created: boolean }> {
     return withDriveFallback(async drive => {

@@ -27,9 +27,10 @@ import { extractOcrCoordinates, releaseOcrWorker } from '@/features/input/lib/oc
 import { formatSizeKB, stampCompact } from '@/features/input/lib/format';
 import type { ExifData, GeoAddress, GpsPoint } from '@/features/input/lib/types';
 import type { FormatConfig } from '@/engine/fieldCodec';
-import { buildEffectiveFields, findLocationField, visibleFormFields } from '@/engine/fields';
+import { answersFromText, roleField } from '@/engine/answers';
+import { configuredFields, visibleFormFields } from '@/engine/fields';
 import {
-  buildFormText, createInitialValues, extractCoords, isFilledValue, mergeParsedText, normalizeFieldValue,
+  buildFormText, createInitialValues, extractCoords, isFilledValue, valuesFrom,
   serializeDynamicValues, validateFormValues, valueAsText,
 } from '@/engine/formValues';
 import { setProgress, startLoading, stopLoading } from '@/engine/loadingStore';
@@ -222,28 +223,20 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const cat = cats.find(c => c.id === catId) || null;
   const scopedSubs = subs.filter(s => s.categoryId === catId);
   const sub = subs.find(s => s.id === subId) || null;
-  const template = String((sub as any)?.format?.template || '').trim();
+  const template = String(sub?.format?.template || '').trim();
   const format: FormatConfig | null = sub?.format || null;
-  const scope = String(sub?.slug || sub?.id || '');
-  const fields = useMemo(() => buildEffectiveFields(template, format, scope), [template, format, scope]);
+  const fields = useMemo(() => configuredFields(format), [format]);
   const formFields = useMemo(() => visibleFormFields(fields), [fields]);
-  const locationField = useMemo(() => findLocationField(fields), [fields]);
+  const locationField = useMemo(() => roleField(fields, 'lokasi'), [fields]);
 
   /* ----- Pre-isi nilai kolom saat subkategori berganti / restore draft ----- */
   const skipDraftSave = useRef(false);
   useEffect(() => {
-    const next = createInitialValues(fields);
+    let next = createInitialValues(fields);
     if (!embedded && subId) {
       try {
         const raw = sessionStorage.getItem(`${DRAFT_FORM_KEY}:${subId}`);
-        if (raw) {
-          const saved = JSON.parse(raw);
-          if (saved && typeof saved === 'object') {
-            for (const field of fields) {
-              if (saved[field.key] !== undefined) next[field.key] = normalizeFieldValue(field, saved[field.key]);
-            }
-          }
-        }
+        if (raw) next = valuesFrom(fields, JSON.parse(raw));
       } catch {}
     }
     skipDraftSave.current = true;
@@ -262,12 +255,14 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
 
   useEffect(() => {
     const point = extractCoords(locationValue);
-    if (point) setCoords(p => ({ lat: p.lat || String(point.lat), lng: p.lng || String(point.lng) }));
+    if (point) setCoords({ lat: String(point.lat), lng: String(point.lng) });
   }, [locationValue]);
 
   /* ----- Teks WA dirakit dari kolom ----- */
   const waTemplate = String((format as any)?.whatsappTemplate || template || '').trim();
-  const text = useMemo(() => buildFormText(fields, fieldValues, template, format), [fields, fieldValues, template, format]);
+  const text = useMemo(() => (
+    fields.some(f => isFilledValue(fieldValues[f.key])) ? buildFormText(fields, fieldValues, template, format) : ''
+  ), [fields, fieldValues, template, format]);
 
   /* ----- Kelengkapan kolom ----- */
   const checklist = useMemo(() => formFields.map(field => ({ field, filled: isFilledValue(fieldValues[field.key]) })), [formFields, fieldValues]);
@@ -330,7 +325,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
 
           const gps = exif?.gps || manualGps;
           const ctx = {
-            program: categoryLabel, unit: '', fallbackAddress,
+            program: categoryLabel, fallbackAddress,
             gps, manualGps: !exif?.gps && !!gps, address: addr,
             capturedAt: exif?.dto || exif?.dtd || exif?.dateTime || '',
             brand, watermarkLogo: wmLogo,
@@ -374,6 +369,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   /* ----- Kirim laporan ----- */
   const submit = async () => {
     if (!sub || !cat) return dialog.toast('Pilih kategori dan subkategori terlebih dahulu.', 'warning');
+    if (!formFields.length) return dialog.toast('Format laporan subkategori ini belum diatur di Format & Parser.', 'warning');
     if (!text.trim()) return dialog.toast('Isi kolom laporan terlebih dahulu.', 'warning');
     const issue = validateFormValues(formFields, fieldValues)[0];
     if (issue) return dialog.toast(issue.message, 'warning');
@@ -387,6 +383,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       const result = await sendReport('/api/admin/sadewa', {
         kategori: sub.slug || sub.id, laporan: text, dynamicValues: serializeDynamicValues(fields, fieldValues),
         alamat: locationValue || fallbackAddress || undefined, lat: manualGps?.lat, lng: manualGps?.lng, draftId: activeDraftId,
+        formatVersion: format?.version || 1,
       }, ready.map(toTransfer), ({ step, percent, sub: note }) => setProgress(step, percent, note), authHeaders(token));
       stopLoading();
       invalidatePrefix('/api/admin/');
@@ -422,6 +419,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
       setFieldValues(createInitialValues(fields));
       setPhotos([]);
+      setCoords({ lat: '', lng: '' });
       setActiveDraftId(null);
       if (onDone) onDone();
     } catch (e: any) {
@@ -474,12 +472,9 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     try {
       const draft = await fetchDraft('/api/admin/drafts', draftId, ({ step, percent, sub: note }) => setProgress(step, percent, note), authHeaders(token));
       if (photos.length + draft.photos.length > MAX_PHOTOS) throw new Error(`Draft berisi ${draft.photos.length} foto, sedangkan batasnya ${MAX_PHOTOS} per laporan. Hapus sebagian foto lebih dulu.`);
-      const saved = draft.dynamicValues;
-      setFieldValues(current => {
-        if (!format || !saved || !Object.values(saved).some(Boolean)) return mergeParsedText(fields, { ...format, fields }, draft.teks, current);
-        const restored = fields.map(f => [f.key, normalizeFieldValue(f, saved[f.key])] as const).filter(([, value]) => isFilledValue(value));
-        return { ...current, ...Object.fromEntries(restored) };
-      });
+      const saved = draft.dynamicValues && Object.values(draft.dynamicValues).some(Boolean) ? draft.dynamicValues : answersFromText(fields, draft.teks);
+      const restored = valuesFrom(fields, saved);
+      setFieldValues(current => ({ ...current, ...Object.fromEntries(Object.entries(restored).filter(([, value]) => isFilledValue(value))) }));
       if (draft.lat !== null && draft.lng !== null) setCoords({ lat: String(draft.lat), lng: String(draft.lng) });
       setPhotos(prev => [...prev, ...draft.photos.map((p): LocalPhoto => ({
         id: uid(), data: p.data, mime: p.mime, sizeKB: p.sizeKB, source: p.source,
