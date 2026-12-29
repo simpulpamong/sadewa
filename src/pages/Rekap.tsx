@@ -827,37 +827,37 @@ export default function Rekap() {
                 const topFields = formatFields.slice(0, 4);
                 return (
                   <div key={it.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden hover:shadow-md transition-shadow">
-                    <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
-                      <div className="min-w-0">
-                        <button type="button" onClick={() => setDetailItem(it)} className="font-bold text-sm text-blue-600 dark:text-blue-400 hover:underline truncate block">{it.reportId || '-'}</button>
-                        <div className="text-[11px] text-slate-500 mt-0.5">{catName(it.categoryId)} · {subName(it.subcategoryId)}</div>
+                    <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+                      <div className="min-w-0 flex-1">
+                        <button type="button" onClick={() => setDetailItem(it)} className="font-bold text-sm text-blue-600 dark:text-blue-400 hover:underline truncate block max-w-full text-left">{it.reportId || '-'}</button>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate" title={`${catName(it.categoryId)} · ${subName(it.subcategoryId)}`}>{catName(it.categoryId)} · {subName(it.subcategoryId)}</div>
                       </div>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold shrink-0">{it.status || 'TERSIMPAN'}</span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold shrink-0 whitespace-nowrap">{it.status || 'TERSIMPAN'}</span>
                     </div>
-                    <div className="px-4 py-3 space-y-2">
+                    <div className="px-4 py-3 space-y-2 min-w-0">
                       {topFields.map(f => {
                         const val = formatCellValue(f.key, getVal(it, f.key));
                         if (!val) return null;
                         return (
-                          <div key={f.key} className="text-xs">
+                          <div key={f.key} className="text-xs min-w-0">
                             <span className="font-semibold text-slate-500">{f.label}: </span>
-                            <span className="text-slate-700 dark:text-slate-200 line-clamp-2">{val}</span>
+                            <span className="text-slate-700 dark:text-slate-200 line-clamp-2 break-words">{val}</span>
                           </div>
                         );
                       })}
                     </div>
-                    <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20">
-                      <div className="flex items-center gap-2">
-                        <button onClick={() => openPhotos(it)} className="inline-flex items-center gap-1 text-[11px] text-blue-500 hover:underline">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <button onClick={() => openPhotos(it)} className="inline-flex shrink-0 items-center gap-1 text-[11px] text-blue-500 hover:underline">
                           <ImageIcon className="w-3.5 h-3.5" />{it.jumlahFoto ?? 0}
                         </button>
-                        {hasGps && <LocationModal lat={latv} lng={lngv} lokasi={it.lokasi} reportId={it.reportId} />}
-                        <span className="text-[11px] text-slate-400">{it.waktuSubmit ? it.waktuSubmit.slice(0, 16) : '-'}</span>
+                        {hasGps && <span className="shrink-0"><LocationModal lat={latv} lng={lngv} lokasi={it.lokasi} reportId={it.reportId} /></span>}
+                        <span className="text-[11px] text-slate-400 truncate">{it.waktuSubmit ? it.waktuSubmit.slice(0, 16) : '-'}</span>
                       </div>
-                      <div className="flex items-center gap-0.5">
-                        <button onClick={() => openEdit(it)} className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-amber-500"><Pencil className="w-3.5 h-3.5" /></button>
-                        <button onClick={() => openWaFor(it)} className="p-1.5 rounded-lg hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-500"><WhatsAppIcon className="w-3.5 h-3.5" /></button>
-                        <button onClick={() => setTrashItem(it)} className="p-1.5 rounded-lg hover:bg-rose-500/10 text-slate-400 hover:text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <div className="flex shrink-0 items-center gap-0.5 ml-auto">
+                        <button onClick={() => openEdit(it)} className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-amber-500" title="Edit"><Pencil className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => openWaFor(it)} className="p-1.5 rounded-lg hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-500" title="WhatsApp"><WhatsAppIcon className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => setTrashItem(it)} className="p-1.5 rounded-lg hover:bg-rose-500/10 text-slate-400 hover:text-rose-500" title="Sampah"><Trash2 className="w-3.5 h-3.5" /></button>
                       </div>
                     </div>
                   </div>
