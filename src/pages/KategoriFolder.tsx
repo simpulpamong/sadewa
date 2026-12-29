@@ -563,7 +563,7 @@ export default function KategoriFolder() {
         onClose={() => { if (!savingSub) setEditSub(null); }}
         title={editSub?.id ? 'Edit Subkategori' : 'Subkategori Baru'}
         icon={<Shapes className="h-4 w-4 text-blue-400" />}
-        size="xl"
+        size="lg"
         footer={<>
           <button type="button" onClick={() => setEditSub(null)} disabled={savingSub} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600">Batal</button>
           <button type="button" onClick={saveSub} disabled={savingSub} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60">

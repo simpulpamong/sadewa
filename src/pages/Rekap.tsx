@@ -106,7 +106,7 @@ function LocationModal({ lat, lng, lokasi, reportId }: { lat: number; lng: numbe
         onClose={() => setOpen(false)}
         title={reportId ? `Lokasi — ${reportId}` : 'Titik Lokasi Laporan'}
         icon={<MapPin className="w-4 h-4 text-sky-500" />}
-        size="xl"
+        size="lg"
         footer={
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-mono text-slate-500 mr-auto">{lat.toFixed(6)}, {lng.toFixed(6)}</span>
@@ -179,7 +179,7 @@ function DetailModal({ item, cats, subs, formatFields, onClose, onEdit, onTrash,
       onClose={onClose}
       title={`Detail Laporan — ${item.reportId || '-'}`}
       icon={<ClipboardCheck className="w-4 h-4 text-blue-400" />}
-      size="xl"
+      size="lg"
       footer={
         <div className="flex flex-wrap gap-2">
           <button onClick={() => onEdit(item)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"><Pencil className="w-4 h-4" />Edit</button>
@@ -324,7 +324,6 @@ export default function Rekap() {
   const [detailItem, setDetailItem] = useState<RekapItem | null>(null);
   const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
   const [printJob, setPrintJob] = useState<{ build: (opt: PrintOptions) => PrintDoc | null; orientation: 'portrait' | 'landscape' } | null>(null);
-  const [exporting, setExporting] = useState(false);
   const [selRows, setSelRows] = useState<Set<string>>(new Set());
   const navigate = useNavigate();
   const location = useLocation();
@@ -475,19 +474,6 @@ export default function Rekap() {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const exportSheet = async () => {
-    setExporting(true); setErr(''); setMsg('');
-    try {
-      const r = await api<any>('/api/admin/rekap/export-sheet', {
-        method: 'POST', headers: authHeaders(token),
-        body: JSON.stringify({ categoryId: catId || undefined, subcategoryId: subId || undefined, start: dateRange.start || undefined, end: dateRange.end || undefined }),
-      });
-      if (r?.spreadsheetUrl) {
-        setMsg(`Ekspor Google Sheet berhasil (${r.total ?? 0} baris).`);
-        window.open(r.spreadsheetUrl, '_blank', 'noopener,noreferrer');
-      } else { setMsg('Ekspor selesai.'); }
-    } catch (e: any) { setErr(e.message); } finally { setExporting(false); }
-  };
 
   const exportCsv = () => {
     const cols = ['No', 'ID Laporan', 'Waktu Submit', ...(!subId ? ['Kategori', 'Subkategori'] : []), ...formatFields.map(f => f.label), 'Foto', 'GPS'];
@@ -647,9 +633,6 @@ export default function Rekap() {
         <div className="flex items-center gap-2 flex-wrap ml-auto">
           <button onClick={() => navigate('/input')} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition">
             <Plus className="w-4 h-4" />Buat Laporan
-          </button>
-          <button onClick={exportSheet} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 px-4 py-2.5 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/30 disabled:opacity-50">
-            <Download className={cn('w-4 h-4', exporting && 'animate-pulse')} />{exporting ? 'Mengekspor…' : 'Google Sheet'}
           </button>
           <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
             <Download className="w-4 h-4" />CSV
@@ -901,7 +884,7 @@ export default function Rekap() {
       />
 
       {/* Edit modal — kolom dari format */}
-      <Modal open={!!editItem} onClose={() => setEditItem(null)} title={`Edit Laporan ${editItem?.reportId || ''}`} icon={<Pencil className="w-4 h-4 text-amber-400" />} size="xl"
+      <Modal open={!!editItem} onClose={() => setEditItem(null)} title={`Edit Laporan ${editItem?.reportId || ''}`} icon={<Pencil className="w-4 h-4 text-amber-400" />} size="lg"
         footer={<>
           <button onClick={() => setEditItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button>
           <button disabled={busy} onClick={saveEdit} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50"><Save className="w-4 h-4" />Simpan</button>
