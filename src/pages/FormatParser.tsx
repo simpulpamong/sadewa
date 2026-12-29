@@ -316,7 +316,7 @@ export default function FormatParser() {
       setHeaderFooter({ header: '', footer: '' }); setSamples({}); return;
     }
     const f: FormatField[] = Array.isArray(sub.format?.fields)
-      ? sub.format.fields.map(x => ({ ...x, aliases: Array.isArray(x.aliases) ? x.aliases : [] }))
+      ? sub.format.fields.map((x, i) => ({ ...x, id: x?.id || `fld_${i}_${String(x?.key || 'k')}`, aliases: Array.isArray(x.aliases) ? x.aliases : [] }))
       : [];
     setFields(f);
     const rawTpl = String((sub.format as any)?.whatsappTemplate || sub.format?.template || '');
@@ -359,6 +359,7 @@ export default function FormatParser() {
       const src = prev[i];
       const copy: FormatField = {
         ...src,
+        id: `fld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
         key: uniqueKey(`${src.label}_salinan`, prev.map(f => f.key)),
         label: `${src.label} (salinan)`,
       };
@@ -636,7 +637,7 @@ export default function FormatParser() {
               <div className="space-y-3">
                 {fields.map((f, i) => (
                   <FieldCard
-                    key={`${f.key}-${i}`}
+                    key={f.id || `fld-${i}`}
                     field={f}
                     index={i + 1}
                     onPatch={patch => patchField(i, patch)}

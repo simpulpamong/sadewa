@@ -58,6 +58,8 @@ export type FormatFieldType =
   | 'checklist';
 
 export interface FormatField {
+  /** ID lokal stabil untuk rendering UI (tidak dipakai parser). */
+  id?: string;
   key: string;
   label: string;
   /** Aliases/label patterns to match in pasted text (one per line or comma) */

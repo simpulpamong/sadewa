@@ -82,9 +82,14 @@ export function uniqueKey(label: string, existing: string[]): string {
 /* Pabrik kolom baru                                                           */
 /* -------------------------------------------------------------------------- */
 
+function fieldId(): string {
+  return `fld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function createField(type: FormatFieldType, existingKeys: string[], order: number): FormatField {
   const label = `Kolom ${order}`;
   return {
+    id: fieldId(),
     key: uniqueKey(label, existingKeys),
     label,
     aliases: [],
@@ -282,6 +287,7 @@ export function normalizeImportedField(raw: any, index: number, seenKeys: Set<st
   const required = raw.required === true || raw.required === 'true' || raw.required === 1 || raw.required === '1';
 
   return {
+    id: fieldId(),
     key,
     label,
     aliases,
