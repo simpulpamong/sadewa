@@ -364,7 +364,49 @@ function PemetaanContent() {
   );
 
   return (
-    <Suspense fallback={<div className="flex h-[calc(100dvh-220px)] min-h-[420px] items-center justify-center rounded-2xl border border-slate-200 bg-white text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0F172A]">Memuat peta wilayah…</div>}>
+    <Suspense fallback={
+      <div className="flex flex-col gap-3 lg:h-[calc(100dvh-148px)] lg:min-h-[600px]" role="status" aria-live="polite" aria-busy="true">
+        <div className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+          <div className="flex flex-wrap items-end gap-3">
+            {[160,180,220,96].map((w,i) => (
+              <div key={i} className="space-y-1.5">
+                <div className="h-2.5 w-14 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+                <div className="h-[38px] animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" style={{ width: w }} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="relative flex h-[56vh] min-h-[360px] w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0F172A] lg:h-auto lg:min-h-0">
+            <div className="flex flex-col items-center text-center">
+              <div className="relative flex h-14 w-14 items-center justify-center">
+                <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 border-t-blue-600 dark:border-slate-700" />
+                <span className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="h-5 w-5 object-contain" /></span>
+              </div>
+              <p className="mt-3 text-sm font-bold text-slate-800 dark:text-slate-100">Memuat peta wilayah…</p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Menyiapkan peta dan panel pemetaan</p>
+            </div>
+          </div>
+          <div className="flex min-h-[320px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+            <div className="border-b border-slate-100 px-3 pb-3 pt-3.5 dark:border-slate-800">
+              <div className="h-4 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="mt-2 h-3 w-44 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+              <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800/60">
+                {[0,1,2].map((i) => <div key={i} className="h-8 animate-pulse rounded-lg bg-white/70 dark:bg-slate-700/60" />)}
+              </div>
+            </div>
+            <div className="space-y-3 p-3">
+              {[96, 120, 72].map((h, i) => (
+                <div key={i} className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-900/30">
+                  <div className="mb-2 h-3 w-24 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" style={{ height: h }} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    }>
       <PemetaanDashboard
         reportPoints={[]}
         loading={false}

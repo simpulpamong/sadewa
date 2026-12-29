@@ -114,19 +114,34 @@ function MapLegend() {
 
 function SplashScreen() {
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-      className="flex min-h-[360px] flex-1 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0F172A]"
-    >
-      <div className="relative flex h-16 w-16 items-center justify-center">
-        <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 border-t-blue-600 dark:border-slate-700" />
-        <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="h-6 w-6 object-contain" /></span>
+    <div role="status" aria-live="polite" aria-busy="true" className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="relative flex h-[56vh] min-h-[360px] w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0F172A] lg:h-auto lg:min-h-0">
+        <div className="absolute inset-0 bg-[linear-gradient(110deg,transparent,rgba(148,163,184,0.08),transparent)] bg-[length:200%_100%] animate-[pulse_1.8s_ease-in-out_infinite]" />
+        <div className="relative flex flex-col items-center text-center">
+          <div className="relative flex h-16 w-16 items-center justify-center">
+            <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 border-t-blue-600 dark:border-slate-700" />
+            <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="h-6 w-6 object-contain" /></span>
+          </div>
+          <p className="mt-4 text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100">Memuat Pemetaan…</p>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Menyiapkan peta dan data wilayah</p>
+        </div>
       </div>
-      <div className="mt-4 text-center">
-        <p className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100">Memuat Pemetaan…</p>
-        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">SADEWA · Pemetaan Wilayah</p>
+      <div className="flex max-h-[72vh] min-h-[320px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0F172A] lg:h-full lg:max-h-none">
+        <div className="border-b border-slate-100 px-3 pb-3 pt-3.5 dark:border-slate-800">
+          <div className="h-4 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="mt-2 h-3 w-48 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+          <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800/60">
+            {[0,1,2].map((i) => <div key={i} className="h-8 animate-pulse rounded-lg bg-white/70 dark:bg-slate-700/60" />)}
+          </div>
+        </div>
+        <div className="space-y-3 p-3">
+          {[120, 88, 160, 72].map((h, i) => (
+            <div key={i} className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-900/30">
+              <div className="mb-2 h-3 w-24 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" style={{ height: h }} />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
