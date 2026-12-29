@@ -302,7 +302,6 @@ export default function FormatParser() {
   const [rightTab, setRightTab] = useState<RightTab>('preview');
 
   const [fields, setFields] = useState<FormatField[]>([]);
-  const [template, setTemplate] = useState('');
   const [waTemplate, setWaTemplate] = useState('');
   const [headerFooter, setHeaderFooter] = useState<{ header: string; footer: string }>({ header: '', footer: '' });
   const sub = useMemo(() => subs.find(s => s.id === sel) || null, [subs, sel]);
@@ -344,7 +343,7 @@ export default function FormatParser() {
 
   useEffect(() => {
     if (!sub) {
-      setFields([]); setTemplate(''); setWaTemplate('');
+      setFields([]); setWaTemplate('');
       setHeaderFooter({ header: '', footer: '' }); setSamples({}); return;
     }
     const f: FormatField[] = Array.isArray(sub.format?.fields)
@@ -355,7 +354,6 @@ export default function FormatParser() {
     const h = String((sub.format as any)?.whatsappHeader || '').trim();
     const ftr = String((sub.format as any)?.whatsappFooter || '').trim();
     const tpl = (h || ftr) ? [h, rawTpl.trim(), ftr].filter(Boolean).join('\n\n') : rawTpl;
-    setTemplate(tpl);
     setWaTemplate(tpl);
     setHeaderFooter({ header: '', footer: '' });
     setExpanded({});
@@ -429,7 +427,7 @@ export default function FormatParser() {
   /* Auto-petakan template dari kolom saat template masih kosong */
   useEffect(() => {
     if (!sub) return;
-    if ((waTemplate || template).trim()) return;
+    if (waTemplate.trim()) return;
     if (!fields.length) return;
     setMainTemplate(defaultWaTemplate(fields, sub?.name || 'Laporan'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -437,7 +435,7 @@ export default function FormatParser() {
 
   /* ---------------------------------------------------------------- operasi template */
 
-  const setMainTemplate = (v: string) => { setTemplate(v); setWaTemplate(v); };
+  const setMainTemplate = (v: string) => { setWaTemplate(v); };
 
   const buildTemplate = () => {
     const t = defaultWaTemplate(fields, sub?.name || 'Laporan');
@@ -455,8 +453,8 @@ export default function FormatParser() {
       name: sub.name,
       slug: sub.slug,
       format: {
-        template: waTemplate || template,
-        whatsappTemplate: waTemplate || template,
+        template: waTemplate,
+        whatsappTemplate: waTemplate,
         whatsappHeader: headerFooter.header,
         whatsappFooter: headerFooter.footer,
         fields,
@@ -485,7 +483,6 @@ export default function FormatParser() {
       const h = String(incoming.whatsappHeader || '').trim();
       const ftr = String(incoming.whatsappFooter || '').trim();
       const tpl = (h || ftr) ? [h, rawTpl.trim(), ftr].filter(Boolean).join('\n\n') : rawTpl;
-      setTemplate(tpl);
       setWaTemplate(tpl);
       setHeaderFooter({ header: '', footer: '' });
       setSamples(Object.fromEntries(nextFields.map(f => [f.key, defaultSample(f)])));
@@ -497,7 +494,7 @@ export default function FormatParser() {
 
   /* ---------------------------------------------------------------- simpan */
 
-  const validation = useMemo(() => validateFormat(fields, waTemplate || template, waTemplate || template), [fields, template, waTemplate]);
+  const validation = useMemo(() => validateFormat(fields, waTemplate, waTemplate), [fields, waTemplate]);
 
   const save = async () => {
     if (!sub) return;
@@ -513,7 +510,7 @@ export default function FormatParser() {
         active: sub.active,
         config: sub.config,
         format: {
-          template: waTemplate || template,
+          template: waTemplate,
           fields: fields.map(f => {
             const base: any = {
               key: f.key,
@@ -528,7 +525,7 @@ export default function FormatParser() {
             if (opts.length) base.options = opts;
             return base;
           }),
-          whatsappTemplate: waTemplate || template,
+          whatsappTemplate: waTemplate,
           whatsappHeader: '',
           whatsappFooter: '',
           version: (sub.format?.version || 1) + 1,
@@ -750,20 +747,20 @@ export default function FormatParser() {
                   </div>
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {fields.map(f => (
-                      <button key={`tok-${f.key}`} type="button" onClick={() => setMainTemplate((waTemplate || template) + `{${f.key}}`)}
+                      <button key={`tok-${f.key}`} type="button" onClick={() => setMainTemplate(waTemplate + `{${f.key}}`)}
                         className="rounded-md border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 hover:border-emerald-400 hover:text-emerald-600 transition">
                         {`{${f.key}}`}
                       </button>
                     ))}
                     {(['reportId', 'jumlahFoto', 'folderUrl', 'tanggalSubmit'] as const).map(k => (
-                      <button key={k} type="button" onClick={() => setMainTemplate((waTemplate || template) + `{${k}}`)}
+                      <button key={k} type="button" onClick={() => setMainTemplate(waTemplate + `{${k}}`)}
                         className="rounded-md border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 font-mono text-[11px] text-violet-500 hover:border-violet-400 hover:bg-violet-500/5 transition">
                         {`{${k}}`}
                       </button>
                     ))}
                   </div>
                   <textarea
-                    value={waTemplate || template}
+                    value={waTemplate}
                     onChange={e => setMainTemplate(e.target.value)}
                     rows={14}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2.5 font-mono text-xs custom-scrollbar focus:border-blue-500 focus:outline-none transition"
