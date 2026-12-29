@@ -297,7 +297,7 @@ export default function Sampah() {
         onClose={() => setDetailItem(null)}
         title={detailItem?.reportId ? `Detail — ${detailItem.reportId}` : 'Detail Laporan Sampah'}
         icon={<Trash2 className="h-4 w-4 text-rose-400" />}
-        size="lg"
+        size="md"
         footer={
           detailItem ? (
             <div className="flex flex-wrap gap-2">

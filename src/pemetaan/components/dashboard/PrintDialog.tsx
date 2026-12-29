@@ -235,7 +235,7 @@ export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => v
       }}
       title="Cetak Peta HD"
       description="Kertas A4–A0/banner kustom · DPI hingga 600 · kop surat + legenda kartografis lengkap"
-      width="max-w-3xl"
+      width="max-w-2xl"
     >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* ------------------------------------------------- kertas & orientasi */}

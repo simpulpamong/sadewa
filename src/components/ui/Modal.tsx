@@ -28,11 +28,11 @@ function unlock() {
 }
 
 const SIZES = {
-  sm: 'max-w-sm',
-  md: 'max-w-lg',
-  lg: 'max-w-2xl',
-  xl: 'max-w-4xl',
-  full: 'max-w-6xl',
+  sm: 'max-w-xs',
+  md: 'max-w-md',
+  lg: 'max-w-lg',
+  xl: 'max-w-xl',
+  full: 'max-w-3xl',
 } as const;
 
 export interface ModalProps {
@@ -122,13 +122,13 @@ export function Modal({
         )}
 
         {/* Body */}
-        <div className="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 sm:px-5 py-4">
+        <div className="min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-4 sm:px-5 py-3.5">
           {children}
         </div>
 
         {/* Footer */}
         {!hideFooter && (
-          <div className="shrink-0 flex items-center justify-end gap-2.5 flex-wrap px-5 py-3 border-t border-[var(--app-border)] bg-[var(--app-head)]">
+          <div className="shrink-0 flex items-center justify-end gap-2.5 flex-wrap px-4 sm:px-5 py-3 border-t border-[var(--app-border)] bg-[var(--app-head)]">
             {footer ?? (
               <button
                 type="button"

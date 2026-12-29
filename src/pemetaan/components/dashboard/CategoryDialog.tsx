@@ -89,7 +89,7 @@ export function CategoryDialog({
       onClose={onClose}
       title={editingId ? 'Edit Kategori Peta' : 'Kategori Peta Baru'}
       description="Satu kategori = satu tema peta dengan skala warna dan label_rentang tersendiri."
-      width="max-w-2xl"
+      width="max-w-lg"
       footer={
         <>
           {editingId ? (

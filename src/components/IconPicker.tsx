@@ -61,7 +61,7 @@ export function IconPicker({ value, onChange, label = 'Ikon Subkategori' }: Icon
         </span>
       </div>
 
-      <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+      <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
         {filtered.map(({ id, nama, Icon }) => {
           const on = selected === id;
           return (
@@ -91,7 +91,6 @@ export function IconPicker({ value, onChange, label = 'Ikon Subkategori' }: Icon
           </div>
         ) : null}
       </div>
-      <p className="mt-1.5 text-[11px] text-slate-500">Semua ikon adalah komponen React (SVG) — bukan foto — sehingga tajam di segala ukuran layar.</p>
     </div>
   );
 }

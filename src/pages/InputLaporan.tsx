@@ -1093,7 +1093,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       {/* Modal peta koordinat foto */}
       {mapModal != null && mapPhoto?.exif?.gps ? (
         <div className="fixed inset-0 z-[12100] flex items-center justify-center bg-black/70 p-3 sm:p-4" onClick={() => setMapModal(null)}>
-          <div className="w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] shadow-2xl" onClick={e => e.stopPropagation()}>
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 px-4 py-3">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-2 text-sm font-bold"><MapPin className="h-4 w-4 text-sky-500" />Lokasi Foto {mapModal + 1}</div>

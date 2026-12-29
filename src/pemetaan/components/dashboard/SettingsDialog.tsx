@@ -85,7 +85,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       onClose={onClose}
       title="Pengaturan"
       description="Atur keluaran cetak, data lokal, dan informasi aplikasi."
-      width="max-w-2xl"
+      width="max-w-lg"
     >
       <div className="flex flex-col gap-3">
         <div role="tablist" aria-label="Bagian pengaturan" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">

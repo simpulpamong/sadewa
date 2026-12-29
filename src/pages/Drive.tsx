@@ -883,7 +883,7 @@ export default function Drive() {
       />
 
       {/* Modal: Preview (non-foto) */}
-      <Modal open={!!preview} onClose={closePreview} title={preview?.file.name || 'Pratinjau'} size="lg">
+      <Modal open={!!preview} onClose={closePreview} title={preview?.file.name || 'Pratinjau'} size="xl">
         {preview && (
           <div className="space-y-3">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-950/40 overflow-hidden min-h-[140px] max-h-[52vh] grid place-items-center">

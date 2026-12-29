@@ -86,12 +86,12 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={clsx(
-          'relative flex max-h-[min(90dvh,900px)] w-full flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)]',
+          'relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)]',
           'animate-fade-rise',
           width,
         )}
       >
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3">
           <div className="min-w-0">
             <h2 id={titleId} className="text-[15px] font-semibold text-slate-900">{title}</h2>
             {description ? <p id={descriptionId} className="mt-1 text-xs leading-relaxed text-slate-500">{description}</p> : null}
@@ -105,9 +105,9 @@ export function Modal({
             <X size={17} />
           </button>
         </header>
-        <ScrollArea className="min-h-0 flex-1 px-5 py-4">{children}</ScrollArea>
+        <ScrollArea className="min-h-0 flex-1 px-4 py-3.5">{children}</ScrollArea>
         {footer ? (
-          <footer className="modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-5 py-3">
+          <footer className="modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-4 py-3">
             {footer}
           </footer>
         ) : null}
