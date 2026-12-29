@@ -204,31 +204,6 @@ export function ProgressBar({ value }: { value: number }) {
   );
 }
 
-export function Card({
-  title,
-  action,
-  children,
-  className,
-  id,
-}: {
-  title?: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  id?: string;
-}) {
-  return (
-    <section id={id} className={clsx('rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-3 shadow-sm', className)}>
-      {title ? (
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{title}</h3>
-          {action}
-        </div>
-      ) : null}
-      {children}
-    </section>
-  );
-}
 
 export { Dropdown } from './ui/Dropdown';
 export { Modal } from './ui/Modal';
