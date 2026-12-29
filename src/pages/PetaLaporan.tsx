@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MapPinned, Layers, Maximize2, Minimize2, Navigation, Crosshair, Plus, Minus,
-  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Calendar, User, MapPin as Pin, Route,
+  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Calendar, User, MapPin as Pin, Route, 
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
@@ -43,6 +43,42 @@ type Point = {
   googleMaps?: string; photos?: any[]; keterangan?: string; status?: string;
 };
 
+// Batas pakem wilayah Jawa Timur (termasuk Madura/Bawean). Titik di luar area ini tidak ditampilkan.
+const EAST_JAVA_BOUNDS = { minLat: -8.95, maxLat: -4.85, minLng: 110.7, maxLng: 116.5 } as const;
+function isInEastJava(lat: number, lng: number): boolean {
+  return lat >= EAST_JAVA_BOUNDS.minLat && lat <= EAST_JAVA_BOUNDS.maxLat
+    && lng >= EAST_JAVA_BOUNDS.minLng && lng <= EAST_JAVA_BOUNDS.maxLng;
+}
+
+function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    const intersect = ((yi > lat) !== (yj > lat)) && (lng < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+function pointInPolygonCoords(lng: number, lat: number, poly: number[][][]): boolean {
+  if (!poly.length) return false;
+  if (!pointInRing(lng, lat, poly[0])) return false;
+  for (let i = 1; i < poly.length; i++) if (pointInRing(lng, lat, poly[i])) return false;
+  return true;
+}
+function pointInGeoJson(lng: number, lat: number, geo: any): boolean {
+  const feats = Array.isArray(geo?.features) ? geo.features : [];
+  for (const f of feats) {
+    const g = f?.geometry;
+    if (!g) continue;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const poly of polys) {
+      if (pointInPolygonCoords(lng, lat, poly as number[][][])) return true;
+    }
+  }
+  return false;
+}
+
 function inRange(it: any, range: { start: string; end: string }): boolean {
   if (!range.start && !range.end) return true;
   const raw = it.waktuSubmit || it.tanggal || (it.createdAt?.toDate ? it.createdAt.toDate().toISOString() : '');
@@ -60,6 +96,8 @@ export default function PetaLaporan() {
   const [cats, setCats] = useState<ReportCategory[]>([]);
   const [subs, setSubs] = useState<ReportSubcategory[]>([]);
   const [items, setItems] = useState<Point[]>([]);
+  const [outsideCount, setOutsideCount] = useState(0);
+  const [ponorogoGeo, setPonorogoGeo] = useState<any>(null);
   const [catId, setCatId] = useState('');
   const [subId, setSubId] = useState('');
   const [dateRange, setDateRange] = useState<{ start: string; end: string }>({ start: '', end: '' });
@@ -98,9 +136,11 @@ export default function PetaLaporan() {
       if (catId) q.set('categoryId', catId);
       if (subId) q.set('subcategoryId', subId);
       const r = await api<{ success: true; items: any[] }>(`/api/admin/rekap?${q}`, { headers: authHeaders(token) });
+      let outside = 0;
       const pts = (r.items || []).filter((it: any) => inRange(it, dateRange)).map((it: any): Point | null => {
         const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        if (!isInEastJava(lat, lng)) { outside += 1; return null; }
         return {
           id: it.id, lat, lng, reportId: it.reportId, categoryId: it.categoryId, subcategoryId: it.subcategoryId,
           categoryName: it.categoryName || cats.find((c) => c.id === it.categoryId)?.name,
@@ -111,6 +151,7 @@ export default function PetaLaporan() {
         };
       }).filter(Boolean) as Point[];
       setItems(pts);
+      setOutsideCount(outside);
     } catch (e: any) { setErr(e.message); } finally { setLoading(false); }
   }, [catId, subId, token, cats, subs, dateRange]);
   useEffect(() => { void load(); }, [load]);
@@ -143,7 +184,13 @@ export default function PetaLaporan() {
     let alive = true;
     fetch('/data/regions-kabupaten.geojson').then((r) => (r.ok ? r.json() : null)).then((data) => {
       if (!alive || !data || !mapRef.current) return;
-      try { L.geoJSON(data, { style: { color: '#0f172a', weight: 2.5, opacity: 0.9, fillColor: '#34d399', fillOpacity: 0.06 }, interactive: false }).addTo(mapRef.current); } catch {}
+      setPonorogoGeo(data);
+      try {
+        L.geoJSON(data, {
+          style: { color: '#0f172a', weight: 2.5, opacity: 0.9, fillColor: '#34d399', fillOpacity: 0.06 },
+          interactive: false,
+        }).addTo(mapRef.current);
+      } catch {}
     }).catch(() => {});
     return () => { alive = false; };
   }, [ready]);
@@ -153,15 +200,21 @@ export default function PetaLaporan() {
     if (!L || !map || !group || !ready) return;
     group.clearLayers();
     items.forEach((p) => {
-      const c = colorFor(p);
-      const m = L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: c, fillOpacity: 0.92 });
+      const insidePonorogo = ponorogoGeo ? pointInGeoJson(p.lng, p.lat, ponorogoGeo) : true;
+      const c = insidePonorogo ? colorFor(p) : '#f59e0b';
+      const stroke = insidePonorogo ? '#fff' : '#92400e';
+      const m = L.circleMarker([p.lat, p.lng], { radius: 9, color: stroke, weight: 2, fillColor: c, fillOpacity: 0.92 });
       m.on('mouseover', function (this: any) { this.setStyle({ radius: 11, weight: 3 }); });
       m.on('mouseout', function (this: any) { this.setStyle({ radius: 9, weight: 2 }); });
       m.on('click', () => { setSelected(p); try { map.panTo([p.lat, p.lng], { animate: true }); } catch {} });
+      const areaBadge = insidePonorogo
+        ? `<span style="display:inline-block;margin-bottom:6px;padding:2px 7px;border-radius:999px;background:#ecfdf5;color:#047857;font-size:10px;font-weight:700">Dalam wilayah Ponorogo</span>`
+        : `<span style="display:inline-block;margin-bottom:6px;padding:2px 7px;border-radius:999px;background:#fffbeb;color:#b45309;font-size:10px;font-weight:700">Luar wilayah Ponorogo</span>`;
       const tip = `
         <div style="min-width:220px;max-width:280px;font-family:Inter,system-ui,sans-serif;line-height:1.35">
           <div style="font-weight:700;font-size:12px;color:#0f172a;margin-bottom:4px">${esc(p.reportId || 'Laporan')}</div>
-          <div style="font-size:10px;color:#2563eb;font-weight:600;margin-bottom:6px">${esc(p.categoryName || p.categoryId || '-')} · ${esc(p.subcategoryName || p.subcategoryId || '-')}</div>
+          <div style="font-size:10px;color:#2563eb;font-weight:600;margin-bottom:4px">${esc(p.categoryName || p.categoryId || '-')} · ${esc(p.subcategoryName || p.subcategoryId || '-')}</div>
+          ${areaBadge}
           <div style="font-size:11px;color:#334155"><b>Lokasi:</b> ${esc(p.lokasi || '-')}</div>
           <div style="font-size:11px;color:#334155"><b>Tanggal:</b> ${esc(p.tanggal || p.waktuSubmit || '-')}</div>
           <div style="font-size:11px;color:#334155"><b>Pelapor:</b> ${esc(p.pelapor || '-')}</div>
@@ -172,7 +225,7 @@ export default function PetaLaporan() {
     });
     if (items.length) { try { map.fitBounds(L.latLngBounds(items.map((p) => [p.lat, p.lng])), { padding: [30, 30], maxZoom: 16 }); } catch {} }
     else map.setView(CENTER, ZOOM);
-  }, [items, ready, colorFor]);
+  }, [items, ready, colorFor, ponorogoGeo]);
 
   const setBasemap = (id: string) => {
     const L = window.L, map = mapRef.current, t = TILES[id];
@@ -215,38 +268,60 @@ export default function PetaLaporan() {
 
   const legendSubs = (catId ? subs.filter((s) => s.categoryId === catId) : subs).slice(0, 12);
 
+  const inPonorogoCount = ponorogoGeo ? items.filter((p) => pointInGeoJson(p.lng, p.lat, ponorogoGeo)).length : items.length;
+  const outPonorogoCount = ponorogoGeo ? items.length - inPonorogoCount : 0;
+
   return (
     <div className="flex flex-col gap-3 h-[calc(100dvh-148px)] min-h-[520px]">
       {/* Filter */}
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-[#0F172A] shrink-0">
-        <Filter className="mb-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-        <div className="block w-full sm:w-auto">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Kategori</span>
-          <div className="mt-0.5 w-full sm:min-w-[170px]">
-            <Dropdown value={catId} onChange={(v) => { setCatId(v); setSubId(''); }} options={(isSuper ? [{ value: '', label: 'Semua' }] : []).concat(cats.map((c) => ({ value: c.id, label: c.name })))} />
+      <div className="shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+        <div className="flex flex-wrap items-end gap-x-2 gap-y-2">
+          <Filter className="mb-2 h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <div className="block w-full sm:w-auto">
+            <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">Kategori</span>
+            <div className="mt-0.5 w-full sm:min-w-[150px]">
+              <Dropdown value={catId} onChange={(v) => { setCatId(v); setSubId(''); }} options={(isSuper ? [{ value: '', label: 'Semua' }] : []).concat(cats.map((c) => ({ value: c.id, label: c.name })))} />
+            </div>
           </div>
-        </div>
-        <div className="block w-full sm:w-auto">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Subkategori</span>
-          <div className="mt-0.5 w-full sm:min-w-[190px]">
-            <Dropdown value={subId} onChange={setSubId} options={[{ value: '', label: 'Semua' }].concat(visibleSubs.map((s) => ({ value: s.id, label: s.name })))} />
+          <div className="block w-full sm:w-auto">
+            <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">Subkategori</span>
+            <div className="mt-0.5 w-full sm:min-w-[170px]">
+              <Dropdown value={subId} onChange={setSubId} options={[{ value: '', label: 'Semua' }].concat(visibleSubs.map((s) => ({ value: s.id, label: s.name })))} />
+            </div>
           </div>
-        </div>
-        <div className="block w-full sm:w-auto">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Rentang Tanggal</span>
-          <div className="mt-0.5"><DateRangePicker start={dateRange.start} end={dateRange.end} onChange={setDateRange} /></div>
-        </div>
-        <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
-          <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />Muat
-        </button>
-        <div className="text-xs sm:ml-auto">
-          <span className="font-semibold text-slate-700 dark:text-slate-200">{items.length}</span> <span className="text-slate-500">titik termuat</span>
+          <div className="block w-full sm:w-auto">
+            <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">Rentang Tanggal</span>
+            <div className="mt-0.5"><DateRangePicker start={dateRange.start} end={dateRange.end} onChange={setDateRange} /></div>
+          </div>
+          <div className="flex items-end gap-2 self-end">
+            <button type="button" onClick={() => void load()} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />Muat
+            </button>
+            <span className="inline-flex min-h-[38px] items-center rounded-lg bg-slate-100 px-2.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {items.length} titik
+            </span>
+          </div>
+          <div className="flex min-h-[38px] flex-wrap items-center gap-1.5 self-end sm:ml-auto">
+            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />Dalam Ponorogo: {inPonorogoCount}
+            </span>
+            {outPonorogoCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700 dark:border-amber-900/40 dark:bg-amber-500/10 dark:text-amber-300">
+                <span className="h-2 w-2 rounded-full bg-amber-500" />Luar Ponorogo: {outPonorogoCount}
+              </span>
+            )}
+            {outsideCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700 dark:border-rose-900/40 dark:bg-rose-500/10 dark:text-rose-300">
+                <span className="h-2 w-2 rounded-full bg-rose-500" />Luar Jawa Timur: {outsideCount}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
       {!isSuper ? (
         <div className="shrink-0">
-          <span className="inline-flex items-center rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+          <span className="inline-flex items-center rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:border-blue-900/40 dark:bg-blue-500/10 dark:text-blue-300">
             Admin {(user?.categoryScopes || []).map((id) => cats.find((c) => c.id === id)?.name || id).filter(Boolean).join(', ') || '—'}
           </span>
         </div>
@@ -286,6 +361,21 @@ export default function PetaLaporan() {
         <div className="absolute bottom-[14px] left-[10px] z-[800] flex flex-col items-start gap-1.5">
           {legendOpen ? (
             <div className="max-h-[220px] min-w-[170px] overflow-y-auto rounded-xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm custom-scrollbar dark:border-slate-700 dark:bg-slate-800/95">
+              <p className="mb-1.5 text-[9px] font-extrabold uppercase tracking-widest text-slate-400">Area</p>
+              <div className="mb-2 space-y-1">
+                <div className="flex items-center gap-2 py-0.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" />
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Dalam wilayah Ponorogo</span>
+                </div>
+                <div className="flex items-center gap-2 py-0.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-500" />
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Luar Ponorogo (masih Jawa Timur)</span>
+                </div>
+                <div className="flex items-center gap-2 py-0.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" />
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Luar Jawa Timur (tidak ditampilkan)</span>
+                </div>
+              </div>
               <p className="mb-1.5 text-[9px] font-extrabold uppercase tracking-widest text-slate-400">Legenda Subkategori</p>
               {legendSubs.map((s: any, i: number) => (
                 <div key={s.id} className="flex items-center gap-2 py-0.5">
@@ -332,6 +422,7 @@ export default function PetaLaporan() {
               <InfoRow icon={Calendar} label="Tanggal / Waktu" value={selected.tanggal || selected.waktuSubmit} />
               <InfoRow icon={User} label="Pelapor / Petugas" value={selected.pelapor} />
               <InfoRow icon={Navigation} label="Koordinat" value={`${selected.lat.toFixed(6)}, ${selected.lng.toFixed(6)}`} mono />
+              <InfoRow icon={Pin} label="Area" value={ponorogoGeo ? (pointInGeoJson(selected.lng, selected.lat, ponorogoGeo) ? 'Dalam wilayah Ponorogo' : 'Luar wilayah Ponorogo (Jawa Timur)') : 'Memuat batas wilayah…'} />
             </div>
 
             {selected.alamatFoto ? (
