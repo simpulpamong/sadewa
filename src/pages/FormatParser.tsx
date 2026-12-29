@@ -38,6 +38,8 @@ import {
   uniqueKey,
   validateFormat,
   FIELD_TYPE_LABEL,
+  parseFormatImport,
+  serializeFormatField,
 } from '@/features/format/lib/builder';
 import type { FieldValue } from '@/components/form/FormFieldCard';
 
@@ -415,16 +417,20 @@ export default function FormatParser() {
   const exportJson = () => {
     if (!sub) return;
     const payload = {
+      schema: 'sadewa-format',
+      schemaVersion: 2,
+      exportedAt: new Date().toISOString(),
       subcategoryId: sub.id,
+      categoryId: sub.categoryId,
       name: sub.name,
       slug: sub.slug,
       format: {
         template: waTemplate,
         whatsappTemplate: waTemplate,
-        whatsappHeader: headerFooter.header,
-        whatsappFooter: headerFooter.footer,
-        fields,
-        version: (sub.format?.version || 1) + 1,
+        whatsappHeader: headerFooter.header || '',
+        whatsappFooter: headerFooter.footer || '',
+        fields: fields.map(f => serializeFormatField(f, false)),
+        version: Number((sub.format as any)?.version) || 1,
       },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -432,29 +438,31 @@ export default function FormatParser() {
     const a = document.createElement('a');
     a.href = url;
     a.download = `format-${(sub.slug || sub.id).replace(/[^a-z0-9-]+/gi, '_')}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const importJson = async (file: File) => {
+    setErr(''); setMsg('');
     try {
-      const parsed = JSON.parse(await file.text());
-      const incoming = parsed?.format || parsed;
-      const nextFields: FormatField[] = Array.isArray(incoming.fields)
-        ? incoming.fields.map((f: any) => ({ aliases: [], ...f }))
-        : [];
-      if (!nextFields.length) throw new Error('Berkas tidak memuat daftar kolom (format.fields).');
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const { fields: nextFields, template: tpl } = parseFormatImport(parsed);
+
       setFields(nextFields);
-      const rawTpl = String(incoming.whatsappTemplate || incoming.template || '');
-      const h = String(incoming.whatsappHeader || '').trim();
-      const ftr = String(incoming.whatsappFooter || '').trim();
-      const tpl = (h || ftr) ? [h, rawTpl.trim(), ftr].filter(Boolean).join('\n\n') : rawTpl;
       setWaTemplate(tpl);
       setHeaderFooter({ header: '', footer: '' });
       setSamples(Object.fromEntries(nextFields.map(f => [f.key, defaultSample(f)])));
+      setRightTab('preview');
+      const message = `Format diimpor dari ${file.name} — ${nextFields.length} kolom dimuat. Periksa lalu tekan Simpan Format untuk menerapkan.`;
+      setMsg(message);
       dialog.toast(`Format dimuat dari berkas — ${nextFields.length} kolom.`, 'success');
     } catch (e: any) {
-      dialog.toast(e?.message || 'Gagal membaca berkas JSON.', 'danger');
+      const message = e?.message || 'Gagal membaca berkas JSON.';
+      setErr(message);
+      dialog.toast(message, 'danger');
     }
   };
 
@@ -477,20 +485,7 @@ export default function FormatParser() {
         config: sub.config,
         format: {
           template: waTemplate,
-          fields: fields.map(f => {
-            const base: any = {
-              key: f.key,
-              label: f.label,
-              aliases: Array.from(new Set([...(f.aliases || []), ...aliasSuggestions(f).slice(0, 2)])),
-              required: !!f.required,
-              type: f.type || 'text',
-            };
-            if (f.placeholder && String(f.placeholder).trim()) base.placeholder = String(f.placeholder);
-            if (f.helper && String(f.helper).trim()) base.helper = String(f.helper);
-            const opts = metaOf(f.type).needsOptions ? (f.options || []).map(o => String(o).trim()).filter(Boolean) : [];
-            if (opts.length) base.options = opts;
-            return base;
-          }),
+          fields: fields.map(f => serializeFormatField(f, true)),
           whatsappTemplate: waTemplate,
           whatsappHeader: '',
           whatsappFooter: '',
@@ -659,7 +654,7 @@ export default function FormatParser() {
                   <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 px-4 py-10 text-center text-sm text-slate-500">
                     <Sparkles className="mx-auto mb-3 h-7 w-7 text-slate-300 dark:text-slate-600" />
                     <p className="font-semibold">Belum ada kolom</p>
-                    <p className="mt-1 max-w-xs mx-auto">Klik <b>Tambah Kolom</b> lalu pilih tipe kontrol — teks, tanggal (kalender), jam (picker), lokasi peta, dropdown, radio, atau checklist.</p>
+                    <p className="mt-1 max-w-xs mx-auto">Klik <b>Tambah Kolom</b> untuk menambahkan kolom pertama.</p>
                   </div>
                 )}
               </div>

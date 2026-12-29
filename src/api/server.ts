@@ -458,7 +458,7 @@ async function createApp(): Promise<express.Express> {
   const DEFAULT_PRINT = {
     kop: { instansi1: 'SATUAN POLISI PAMONG PRAJA', instansi2: 'KABUPATEN PONOROGO', sub: 'SADEWA — Sistem Aksi Digital Praja Wibawa', alamat: '', telepon: '', email: '', website: '', showLogo: true, logoLeftUrl: '', logoRightUrl: '' },
     tandaTangan: {
-      beritaAcara: { layout: 'kanan-kiri', kiriJabatan: 'Pelapor / Petugas', kiriNama: '', kiriNip: '', kananKota: 'Ponorogo', kananJabatan: 'Mengetahui / Petugas Admin', kananNama: '', kananNip: '' },
+      beritaAcara: { layout: 'kanan', kiriJabatan: '', kiriNama: '', kiriNip: '', kananKota: 'Ponorogo', kananJabatan: 'Mengetahui / Petugas Admin', kananNama: '', kananNip: '' },
       rekap: { layout: 'kanan-kiri', kiriJabatan: 'Dibuat oleh,', kiriNama: '', kiriNip: '', kananKota: 'Ponorogo', kananJabatan: 'Petugas Admin', kananNama: '', kananNip: '' },
     },
     footer: 'Dicetak dari SADEWA Admin',
@@ -505,7 +505,10 @@ async function createApp(): Promise<express.Express> {
         showLogo: k.showLogo !== false,
       },
       tandaTangan: {
-        beritaAcara: mergePrintSign(d.tandaTangan?.beritaAcara, DEFAULT_PRINT.tandaTangan.beritaAcara),
+        beritaAcara: {
+          ...mergePrintSign(d.tandaTangan?.beritaAcara, DEFAULT_PRINT.tandaTangan.beritaAcara),
+          layout: 'kanan', kiriJabatan: '', kiriNama: '', kiriNip: '',
+        },
         rekap: mergePrintSign(d.tandaTangan?.rekap, DEFAULT_PRINT.tandaTangan.rekap),
       },
       footer: typeof d.footer === 'string' ? d.footer.slice(0, 160) : DEFAULT_PRINT.footer,
@@ -528,7 +531,10 @@ async function createApp(): Promise<express.Express> {
         logoRightUrl: normKopLogo(k.logoRightUrl),
       },
       tandaTangan: {
-        beritaAcara: mergePrintSign(body.tandaTangan?.beritaAcara, DEFAULT_PRINT.tandaTangan.beritaAcara),
+        beritaAcara: {
+          ...mergePrintSign(body.tandaTangan?.beritaAcara, DEFAULT_PRINT.tandaTangan.beritaAcara),
+          layout: 'kanan', kiriJabatan: '', kiriNama: '', kiriNip: '',
+        },
         rekap: mergePrintSign(body.tandaTangan?.rekap, DEFAULT_PRINT.tandaTangan.rekap),
       },
       footer: String(body.footer ?? DEFAULT_PRINT.footer).slice(0, 160),
@@ -556,8 +562,8 @@ async function createApp(): Promise<express.Express> {
     } catch (e: any) {
       console.warn('[print-settings] GET failed:', e?.message || e);
       const msg = /FIREBASE|credential|permission|PERMISSION|not configured|initialize/i.test(String(e?.message||e))
-        ? 'Gagal memuat kop dari Firestore: koneksi/izin Firebase belum siap. Cek FIREBASE_SERVICE_ACCOUNT dan restart API admin.'
-        : 'Gagal memuat pengaturan cetak dari Firestore.';
+        ? 'Gagal memuat pengaturan cetak: koneksi/izin layanan data belum siap. Periksa konfigurasi server.'
+        : 'Gagal memuat pengaturan cetak.';
       res.status(500).json({ success: false, message: msg });
     }
   });
@@ -1004,16 +1010,38 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
       const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
       const b = req.body || {};
-      const allowed = ['lokasi','tanggal','pelapor','kronologi','tindakan','keterangan','status','objek','korban','penyebab'];
+      const baseAllowed = ['lokasi','tanggal','pelapor','kronologi','tindakan','keterangan','status','objek','korban','penyebab'];
+      const protectedKeys = new Set([
+        'id','reportId','idLaporan','categoryId','subcategoryId','createdAt','updatedAt',
+        'deleted','deletedAt','deletedBy','restoredAt','restoredBy','trashedAt','photos',
+        'dynamicValues','parsed','formatFields','formatVersion','rawText','waktuSubmit',
+        'folderDrive','folderId','folderUrl','lat','lng','latitude','longitude','jumlahFoto',
+      ]);
+      const safeFieldKey = (k: string) => /^[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(k);
+      const allowedKeys = new Set(baseAllowed);
+      for (const f of (Array.isArray(doc.formatFields) ? doc.formatFields : [])) {
+        if (f?.key) allowedKeys.add(String(f.key));
+      }
+      for (const k of Object.keys(doc.dynamicValues || doc.dynamic || {})) allowedKeys.add(k);
+      for (const k of Object.keys(doc.parsed?.dynamic || {})) allowedKeys.add(k);
+      for (const k of Object.keys(b)) {
+        if (safeFieldKey(k) && !protectedKeys.has(k)) allowedKeys.add(k);
+      }
+      const cleanVal = (v: any) => {
+        if (Array.isArray(v)) return v.slice(0, 100).map((x: any) => String(x ?? '').slice(0, 200)).filter(Boolean);
+        if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+        return String(v ?? '').slice(0, 20000);
+      };
       const patch: any = { updatedAt: FieldValue.serverTimestamp(), updatedBy: req.session.username };
-      for (const k of allowed) if (k in b) patch[k] = b[k];
-      // sinkronkan juga ke field parsed/dynamicValues yang umum agar rekap/export tetap konsisten
+      // sinkronkan juga ke field parsed/dynamicValues agar rekap/format kustom tetap konsisten
       const parsedPatch: any = { ...(doc.parsed || {}) };
       const dynPatch: any = { ...(doc.dynamicValues || doc.dynamic || {}) };
-      for (const k of allowed) {
-        if (!(k in b)) continue;
-        parsedPatch[k] = b[k];
-        if (k in dynPatch) dynPatch[k] = b[k];
+      for (const k of allowedKeys) {
+        if (protectedKeys.has(k) || !Object.prototype.hasOwnProperty.call(b, k)) continue;
+        const value = cleanVal(b[k]);
+        patch[k] = value;
+        parsedPatch[k] = value;
+        if (k in dynPatch || !baseAllowed.includes(k)) dynPatch[k] = value;
       }
       patch.parsed = parsedPatch;
       patch.dynamicValues = dynPatch;
@@ -1476,7 +1504,7 @@ Yang melaporkan
       await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Mako', slug: 'piket-mako', description: 'Laporan piket mako', order: 1, active: true, image: '4', format: fmt(TPL_PIKET, FIELDS_PIKET), config: { driveFolder: 'PIKET_MAKO', reportSheet: 'PIKET MAKO', photoSheet: 'DOKUMENTASI PIKET MAKO', narrativeSheet: 'NARASI PIKET MAKO' }, createdAt: now, updatedAt: now });
       await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Piket Kantor', slug: 'piket-kantor', description: 'Laporan piket kantor', order: 2, active: true, image: '4', format: fmt(TPL_PIKET.replace('Piket Mako', 'Piket Kantor').replace('piket mako', 'piket kantor'), FIELDS_PIKET), config: { driveFolder: 'PIKET_KANTOR', reportSheet: 'PIKET KANTOR', photoSheet: 'DOKUMENTASI PIKET KANTOR', narrativeSheet: 'NARASI PIKET KANTOR' }, createdAt: now, updatedAt: now });
       await db.collection('report_subcategories').add({ categoryId: tibum.id, name: 'Penggunaan Kendaraan', slug: 'penggunaan-kendaraan', description: 'Laporan penggunaan kendaraan', order: 3, active: true, image: '5', format: fmt(TPL_KENDARAAN, FIELDS_KENDARAAN), config: { driveFolder: 'PENGGUNAAN_KENDARAAN', reportSheet: 'PENGGUNAAN KENDARAAN', photoSheet: 'DOKUMENTASI PENGGUNAAN KENDARAAN', narrativeSheet: 'NARASI PENGGUNAAN KENDARAAN' }, createdAt: now, updatedAt: now });
-      res.json({ success: true, message: 'Kategori default (DAMKAR, TIBUM + subkategori, template lengkap) dibuat di Firestore.' });
+      res.json({ success: true, message: 'Kategori default (DAMKAR, TIBUM + subkategori, template lengkap) berhasil dibuat.' });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
@@ -1549,12 +1577,12 @@ Yang melaporkan
         cfg.spreadsheetId = created.data.spreadsheetId;
         result.spreadsheet = { id: created.data.spreadsheetId, url: created.data.spreadsheetUrl, title, created: true };
         // share spreadsheet best-effort (reader anyone? no - keep restricted; service account owner is enough for API; Apps Script deployer needs access - advise)
-        result.spreadsheet.note = 'Spreadsheet ekspor (opsional) dibuat. Database utama laporan tetap Firestore. Beri akses Editor bila perlu dibuka manual.';
+        result.spreadsheet.note = 'Spreadsheet ekspor (opsional) dibuat. Beri akses Editor bila perlu dibuka manual.';
       } else { result.spreadsheet = { id: cfg.spreadsheetId, reused: true }; }
 
       if (!cfg.driveFolder) cfg.driveFolder = (cat.name || cat.slug || 'KATEGORI').toUpperCase().replace(/\s+/g, '_');
       await catRef.set({ config: cfg, active: true, provisionedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      res.json({ success: true, message: `Kategori ${cat.name} diprovision & diaktifkan (Folder Drive + Spreadsheet ekspor opsional). Database utama tetap Firestore.`, config: cfg, result });
+      res.json({ success: true, message: `Kategori ${cat.name} diprovision & diaktifkan (Folder Drive + Spreadsheet ekspor opsional).`, config: cfg, result });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message || 'Gagal provisioning.' }); }
   });
 

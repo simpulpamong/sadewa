@@ -40,7 +40,7 @@ function responseMessage(laporan: string, photoCount: number, folderUrl?: string
   const photoText = folderUrl
     ? `*Dokumentasi (${photoCount} foto):*\n${folderUrl}`
     : `*Dokumentasi:* ${photoCount} foto (tautan folder belum tersedia)`;
-  return `${header}\n\n${body}\n\n${photoText}\n\nLaporan tersimpan di Google Drive dan database Firestore.`;
+  return `${header}\n\n${body}\n\n${photoText}\n\nLaporan tersimpan.`;
 }
 
 /**

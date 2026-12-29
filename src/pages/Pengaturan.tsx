@@ -20,6 +20,21 @@ import { cn } from '@/lib/cn';
 type Tab = 'profil' | 'cetak';
 type PreviewKind = 'beritaAcara' | 'rekap';
 
+const PREVIEW_FIELDS = [
+  { key: 'tanggal', label: 'Hari / Tanggal', type: 'date' },
+  { key: 'waktu', label: 'Waktu Kejadian', type: 'time' },
+  { key: 'lokasi', label: 'Lokasi Kejadian', type: 'location' },
+  { key: 'pelapor', label: 'Pelapor / Petugas', type: 'text' },
+  { key: 'kronologi', label: 'Kronologi', type: 'multiline' },
+  { key: 'tindakan', label: 'Tindakan / Penanganan', type: 'multiline' },
+  { key: 'keterangan', label: 'Keterangan', type: 'text' },
+];
+
+function samplePhotoDataUri(title: string, from: string, to: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="960" height="640" fill="url(#g)"/><rect x="38" y="38" width="884" height="564" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="4" stroke-dasharray="14 10"/><text x="480" y="330" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="54" font-weight="700" fill="#ffffff">${title}</text><text x="480" y="392" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="28" fill="rgba(255,255,255,.85)">Pratinjau Dokumentasi</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 const PREVIEW_ITEMS = [
   {
     id: 'preview-1',
@@ -29,18 +44,24 @@ const PREVIEW_ITEMS = [
     lokasi: 'Jl. Aloon-Aloon Utara No. 1, Ponorogo',
     pelapor: 'Budi Santoso',
     status: 'TERSIMPAN',
-    jumlahFoto: 4,
+    jumlahFoto: 2,
     lat: -7.8651,
     lng: 111.4621,
     categoryName: 'Damkar',
     subName: 'Kebakaran',
     dynamicValues: {
       tanggal: '15 Desember 2026',
+      waktu: '09.15 WIB',
       lokasi: 'Jl. Aloon-Aloon Utara No. 1, Ponorogo',
       pelapor: 'Budi Santoso',
       kronologi: 'Laporan kejadian untuk contoh pratinjau dokumen.',
       tindakan: 'Petugas melakukan pengecekan dan penanganan di lokasi.',
+      keterangan: 'Kondisi lapangan aman dan terkendali.',
     },
+    photos: [
+      { previewSrc: samplePhotoDataUri('FOTO LAPANGAN 1', '#0f766e', '#0f172a'), namaFile: 'DSC_0012.jpg', meta: { datetime: '15 Des 2026 · 09.10 WIB' } },
+      { previewSrc: samplePhotoDataUri('FOTO LAPANGAN 2', '#1d4ed8', '#0f172a'), namaFile: 'DSC_0015.jpg', meta: { datetime: '15 Des 2026 · 09.18 WIB' } },
+    ],
   },
   {
     id: 'preview-2',
@@ -50,18 +71,23 @@ const PREVIEW_ITEMS = [
     lokasi: 'Kelurahan Keniten, Ponorogo',
     pelapor: 'Siti Aminah',
     status: 'TERSIMPAN',
-    jumlahFoto: 2,
+    jumlahFoto: 1,
     lat: -7.8712,
     lng: 111.4688,
     categoryName: 'Damkar',
     subName: 'Non-Kebakaran',
     dynamicValues: {
       tanggal: '16 Desember 2026',
+      waktu: '13.40 WIB',
       lokasi: 'Kelurahan Keniten, Ponorogo',
       pelapor: 'Siti Aminah',
       kronologi: 'Laporan kejadian untuk contoh pratinjau dokumen.',
       tindakan: 'Petugas melakukan pengecekan dan penanganan di lokasi.',
+      keterangan: 'Tidak ada kendala.',
     },
+    photos: [
+      { previewSrc: samplePhotoDataUri('FOTO LAPANGAN', '#7c3aed', '#0f172a'), namaFile: 'DSC_0021.jpg', meta: { datetime: '16 Des 2026 · 13.35 WIB' } },
+    ],
   },
 ];
 
@@ -75,6 +101,9 @@ function buildPreviewDoc(
     return buildBeritaAcara(PREVIEW_ITEMS[0], {
       catName: scope.categoryName || 'Kategori Laporan',
       subName: 'Contoh Subkategori',
+      fields: PREVIEW_FIELDS,
+      getValue: (it: any, key: string) => String(it?.dynamicValues?.[key] ?? it?.[key] ?? ''),
+      date: '15 Desember 2026',
     }, settings, { paper: 'A4', orientation: 'portrait', ...(opt || {}) });
   }
   return buildRekap(PREVIEW_ITEMS, {
@@ -112,13 +141,15 @@ function Inp({ label, ...rest }: React.InputHTMLAttributes<HTMLInputElement> & {
   return <label className="block min-w-0"><span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{label}</span><input {...rest} className={cn('mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3.5 py-2.5 text-sm text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none transition disabled:opacity-60', rest.className)} /></label>;
 }
 
-function SignSettingsCard({ title, desc, value, onChange }: {
+function SignSettingsCard({ title, desc, value, onChange, fixedRightOnly = false }: {
   title: string;
   desc: string;
   value: TTDSettings;
   onChange: <K extends keyof TTDSettings>(key: K, val: TTDSettings[K]) => void;
+  /** Berita Acara selalu satu penandatangan di sisi kanan. */
+  fixedRightOnly?: boolean;
 }) {
-  const both = value.layout === 'kanan-kiri';
+  const both = !fixedRightOnly && value.layout === 'kanan-kiri';
   const layouts: Array<{ value: TtdLayout; label: string }> = [
     { value: 'kanan', label: 'Kanan saja' },
     { value: 'kanan-kiri', label: 'Kanan & Kiri' },
@@ -127,35 +158,37 @@ function SignSettingsCard({ title, desc, value, onChange }: {
     <Card>
       <CardHead title={title} desc={desc} />
       <div className="p-4 sm:p-5 space-y-4">
-        <div>
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Susunan Blok Tanda Tangan</div>
-          <div className="mt-1.5 inline-flex w-full sm:w-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-1 gap-1">
-            {layouts.map((opt) => (
-              <button key={opt.value} type="button" onClick={() => onChange('layout', opt.value)}
-                className={cn(
-                  'flex-1 sm:flex-none rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                  value.layout === opt.value
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800',
-                )}>
-                {opt.label}
-              </button>
-            ))}
+        {!fixedRightOnly && (
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Susunan Blok Tanda Tangan</div>
+            <div className="mt-1.5 inline-flex w-full sm:w-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-1 gap-1">
+              {layouts.map((opt) => (
+                <button key={opt.value} type="button" onClick={() => onChange('layout', opt.value)}
+                  className={cn(
+                    'flex-1 sm:flex-none rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                    value.layout === opt.value
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800',
+                  )}>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">Pilih “Kanan saja” bila hanya satu penandatangan, atau “Kanan & Kiri” bila ada dua pihak.</p>
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">Pilih “Kanan saja” bila hanya satu penandatangan, atau “Kanan & Kiri” bila ada dua pihak.</p>
-        </div>
+        )}
 
         <div className={cn('grid gap-4', both && 'sm:grid-cols-2')}>
           {both && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/20 p-3.5 sm:p-4 space-y-3 min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"><PenLine className="w-3.5 h-3.5" />Blok Kiri</div>
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"><PenLine className="w-3.5 h-3.5" />Penandatangan Kiri</div>
               <Inp label="Jabatan / Label" value={value.kiriJabatan} onChange={e => onChange('kiriJabatan', e.target.value)} placeholder="Contoh: Yang Melaporkan," />
               <Inp label="Nama" value={value.kiriNama} onChange={e => onChange('kiriNama', e.target.value)} placeholder="Nama penandatangan (opsional)" />
               <Inp label="NIP" value={value.kiriNip} onChange={e => onChange('kiriNip', e.target.value)} placeholder="Nomor Induk Pegawai (opsional)" />
             </div>
           )}
           <div className={cn('rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/20 p-3.5 sm:p-4 space-y-3 min-w-0', !both && 'sm:max-w-md')}>
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"><PenLine className="w-3.5 h-3.5" />Blok Kanan</div>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"><PenLine className="w-3.5 h-3.5" />{fixedRightOnly ? 'Penandatangan' : 'Penandatangan Kanan'}</div>
             <Inp label="Kota" value={value.kananKota} onChange={e => onChange('kananKota', e.target.value)} placeholder="Contoh: Ponorogo," />
             <Inp label="Jabatan" value={value.kananJabatan} onChange={e => onChange('kananJabatan', e.target.value)} placeholder="Contoh: Kepala Dinas..." />
             <Inp label="Nama" value={value.kananNama} onChange={e => onChange('kananNama', e.target.value)} placeholder="Nama pejabat/petugas (opsional)" />
@@ -214,7 +247,7 @@ export default function Pengaturan() {
     setPrintCatsLoading(true);
     (async () => {
       try {
-        const r = await api<{ success: true; categories: ReportCategory[] }>('/api/admin/categories', { headers: authHeaders(token) });
+        const r = await api<{ success: true; categories: ReportCategory[] }>('/api/admin/categories', { headers: authHeaders(token), fresh: true } as any);
         if (!active) return;
         const list = r.categories || [];
         setPrintCats(list);
@@ -252,7 +285,7 @@ export default function Pengaturan() {
         }
       } catch (e: any) {
         if (active) {
-          setPrintLoadError(e.message || 'Gagal memuat pengaturan cetak dari Firestore.');
+          setPrintLoadError(e.message || 'Gagal memuat pengaturan cetak.');
           setPrintInherited(false);
         }
       } finally {
@@ -346,7 +379,7 @@ export default function Pengaturan() {
       setCmsg({ok:true,text: text + ' Pengaturan dipakai saat cetak Rekap dan Berita Acara.'});
       dialog.toast(text, 'success');
     } catch(e:any){
-      const msg = e?.status === 403 ? 'Gagal menyimpan: akses ditolak untuk cakupan pengaturan ini.' : (e?.message || 'Gagal menyimpan pengaturan cetak. Pastikan API admin aktif dan Firestore dapat diakses.');
+      const msg = e?.status === 403 ? 'Gagal menyimpan: akses ditolak untuk cakupan pengaturan ini.' : (e?.message || 'Gagal menyimpan pengaturan cetak. Pastikan API admin aktif dan dapat diakses.');
       setCmsg({ok:false,text: msg});
     }
     finally { setCbusy(false); }
@@ -539,14 +572,15 @@ export default function Pengaturan() {
 
               <SignSettingsCard
                 title="Tanda Tangan — Berita Acara"
-                desc="Blok penandatangan Berita Acara. Bisa hanya kanan atau kanan & kiri, lengkap dengan NIP."
+                desc="Blok penandatangan Berita Acara di sisi kanan, lengkap dengan NIP."
                 value={ps.tandaTangan.beritaAcara}
                 onChange={(k, v) => setSign('beritaAcara', k, v)}
+                fixedRightOnly
               />
 
               <SignSettingsCard
                 title="Tanda Tangan — Rekap"
-                desc="Blok penandatangan rekapitulasi laporan. Bisa hanya kanan atau kanan & kiri, lengkap dengan NIP."
+                desc="Blok penandatangan rekapitulasi laporan."
                 value={ps.tandaTangan.rekap}
                 onChange={(k, v) => setSign('rekap', k, v)}
               />
@@ -702,7 +736,6 @@ function KopLogo({ label, value, canEdit, onChange }: { side?: 'left' | 'right';
             </div>
             <button type="button" onClick={applyLink} disabled={!canEdit} className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50">Pakai Link</button>
           </div>
-          <div className="text-[10px] text-slate-400 break-all">Logo aktif: <span className="font-mono text-slate-500">{norm || '— (kosong)'}</span>{/^logo[123]$/.test(norm) ? ' · logo bawaan' : (norm ? ' · tautan' : '')}.</div>
         </div>
       </div>
     </div>

@@ -6,6 +6,29 @@ export type PaperSize = 'A4' | 'F4';
 export type Orientation = 'portrait' | 'landscape';
 export interface PrintOptions { paper?: PaperSize; orientation?: Orientation; }
 
+export interface BeritaAcaraField {
+  key: string;
+  label?: string;
+  type?: string;
+}
+
+export interface BeritaAcaraMeta {
+  catName?: string;
+  subName?: string;
+  /** Definisi kolom sesuai format subkategori laporan (Format & Parser). */
+  fields?: BeritaAcaraField[];
+  /** Pengambil nilai kolom laporan untuk tiap field. */
+  getValue?: (item: AnyItem, key: string, field?: BeritaAcaraField) => string;
+  /** Tanggal surat pada blok tanda tangan (opsional). */
+  date?: string;
+  /** Token sesi untuk memuat foto Drive lewat endpoint preview terautentikasi. */
+  token?: string;
+  /** Kustomisasi URL sumber foto (opsional). */
+  photoUrl?: (photo: any, item: AnyItem, index: number) => string;
+  /** Matikan lampiran foto untuk dokumen tertentu. */
+  includePhotos?: boolean;
+}
+
 export interface RekapMeta {
   catName?: string;
   subName?: string;
@@ -63,6 +86,39 @@ function fallbackValue(it: AnyItem, key: string): string {
   return '';
 }
 
+function formatFieldValue(raw: any, field?: BeritaAcaraField): string {
+  if (raw == null) return '';
+  let text = Array.isArray(raw)
+    ? raw.join(', ')
+    : (typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
+  text = text.trim();
+  if (!text) return '';
+  if ((field?.type === 'date' || /date|tanggal|tgl/i.test(field?.key || '')) && /^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return fmtDateId(text);
+  }
+  if (field?.type === 'datetime') {
+    const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(text);
+    if (m) return `${fmtDateId(m[1])} ${m[2]}.${m[3]}`;
+  }
+  return text;
+}
+
+function driveFileIdFromLink(link?: string): string {
+  const s = String(link || '');
+  if (!s) return '';
+  const patterns = [
+    /drive\.google\.com\/file\/d\/([\w-]+)/i,
+    /drive\.google\.com\/open\?id=([\w-]+)/i,
+    /drive\.google\.com\/uc\?[^#]*id=([\w-]+)/i,
+    /lh3\.googleusercontent\.com\/d\/([\w-]+)/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(s);
+    if (m?.[1]) return m[1];
+  }
+  return '';
+}
+
 function buildPrintDocument(title: string, bodyHtml: string, opt: PrintOptions = {}) {
   const paper = opt.paper || 'A4';
   const orient = opt.orientation || 'portrait';
@@ -87,10 +143,13 @@ function buildPrintDocument(title: string, bodyHtml: string, opt: PrintOptions =
     .doc-title p{margin:4px 0 0;font-size:10pt;color:#374151}
     .para{text-align:justify;margin:0 0 10px;font-size:10.2pt;line-height:1.55}
     .para.indent{text-indent:10mm}
-    table.meta{width:100%;border-collapse:collapse;margin:8px 0 13px;font-size:10pt}
-    table.meta td{padding:3px 4px;vertical-align:top;line-height:1.45}
-    table.meta td.k{width:165px;font-weight:600;color:#374151}
-    table.meta td.s{width:10px;color:#6b7280}
+    table.meta{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:10pt;table-layout:fixed}
+    table.meta td{padding:6px 9px;vertical-align:top;line-height:1.5;border-top:1px solid #111827;border-bottom:1px solid #111827}
+    table.meta tr:first-child td{border-top:1px solid #111827}
+    table.meta td.k{width:34%;font-weight:700;color:#111827;border-left:1px solid #111827;background:#f8fafc}
+    table.meta td.s{width:20px;text-align:center;padding-left:0;padding-right:0;color:#111827}
+    table.meta td.v{border-right:1px solid #111827;word-break:break-word;overflow-wrap:anywhere}
+    table.meta tr{break-inside:avoid;page-break-inside:avoid}
     .meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin:8px 0 13px}
     .meta-item{display:flex;flex-direction:column;gap:1px;border:1px solid #cbd5e1;border-radius:4px;padding:5px 8px;background:#f8fafc;min-width:0}
     .meta-item .mk{font-size:7.2pt;font-weight:700;letter-spacing:.35px;text-transform:uppercase;color:#64748b}
@@ -108,22 +167,38 @@ function buildPrintDocument(title: string, bodyHtml: string, opt: PrintOptions =
     .dash{color:#94a3b8}
     .check{font-weight:700;color:#0f172a}
     .muted{color:#475569;font-size:9pt}
-    .sign{display:flex;justify-content:space-between;align-items:flex-start;gap:28px;margin-top:28px;width:100%;break-inside:avoid;page-break-inside:avoid}
+    .lampiran{margin-top:16px}
+    .lampiran-title{font-size:11pt;font-weight:700;text-decoration:underline;letter-spacing:.3px;margin:0 0 3px;break-after:avoid;page-break-after:avoid}
+    .lampiran-sub{font-size:8.6pt;color:#475569;margin:0 0 7px;break-after:avoid;page-break-after:avoid}
+    table.foto-grid{width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 10px}
+    table.foto-grid tr{break-inside:avoid;page-break-inside:avoid}
+    td.foto-cell{width:50%;border:1px solid #111827;padding:6px;vertical-align:top;text-align:center;background:#fff}
+    td.foto-cell.foto-empty{border:1px solid #111827;background:#fff}
+    .photo-wrap{height:68mm;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f8fafc}
+    .photo-wrap img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+    .foto-cap{margin-top:4px;font-size:8pt;font-weight:700;letter-spacing:.35px;text-transform:uppercase;color:#111827}
+    .foto-meta{margin-top:1px;font-size:7.2pt;color:#475569;word-break:break-word;line-height:1.3}
+    .sign{display:flex;justify-content:space-between;align-items:flex-start;gap:28px;margin-top:26px;width:100%;break-inside:avoid;page-break-inside:avoid}
     .sign.only-right{justify-content:flex-end}
-    .sign .box{width:46%;min-width:0;text-align:center;font-size:10pt;line-height:1.4}
-    .sign.only-right .box{width:46%}
+    .sign .box{width:44%;min-width:0;text-align:left;font-size:10pt;line-height:1.4}
+    .sign.only-right .box{width:44%}
     .sign .role{min-height:15px;color:#111827}
-    .sign .space{height:64px}
+    .sign .space{height:62px}
     .sign .name{font-weight:700;text-decoration:underline;word-break:break-word}
     .sign .nip{margin-top:2px;font-size:9pt;color:#111827}
     .sign .city-date{margin-bottom:2px;color:#111827}
     .footer{margin-top:18px;padding-top:6px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;font-size:8pt;color:#475569;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
     .footer .r{white-space:nowrap}
+    .page-break{break-after:page;page-break-after:always;height:0;margin:0;padding:0}
     @media print {
-      .kop,.doc-title,table.meta,.meta-grid,.footer,.sign{break-inside:avoid;page-break-inside:avoid}
+      .kop,.doc-title,table.meta,.meta-grid,.footer,.sign,.lampiran-title,.lampiran-sub,table.foto-grid tr{break-inside:avoid;page-break-inside:avoid}
+      .lampiran-title,.lampiran-sub{break-after:avoid;page-break-after:avoid}
     }
     @media (max-width: 520px) {
       .meta-grid{grid-template-columns:1fr}
+      .sign,.sign.only-right{justify-content:flex-start}
+      .sign .box,.sign.only-right .box{width:100%}
+      .photo-wrap{height:48mm}
     }
   </style></head><body><div class="doc">${bodyHtml}</div></body></html>`;
 }
@@ -161,14 +236,13 @@ function renderNip(nip?: string) {
 
 function renderSign(
   block: PrintSettings['tandaTangan']['beritaAcara'],
-  leftNameOverride?: string,
-  rightDateOverride?: string,
+  opts: { forceRight?: boolean; rightDate?: string; leftName?: string } = {},
 ) {
-  const layout = block.layout === 'kanan' ? 'kanan' : 'kanan-kiri';
+  const layout = opts.forceRight ? 'kanan' : (block.layout === 'kanan' ? 'kanan' : 'kanan-kiri');
   const showLeft = layout === 'kanan-kiri';
-  const leftName = leftNameOverride || block.kiriNama || '(............................)';
+  const leftName = opts.leftName || block.kiriNama || '(............................)';
   const city = String(block.kananKota || '').trim().replace(/[\s,]+$/, '');
-  const dateText = String(rightDateOverride || todayLong()).trim();
+  const dateText = String(opts.rightDate || todayLong()).trim();
   const cityDate = [city, dateText].filter(Boolean).join(', ');
 
   const left = showLeft ? `<div class="box">
@@ -193,37 +267,150 @@ function renderFooter(ps: PrintSettings) {
   return `<div class="footer"><span>${esc(ps.footer || 'SADEWA Admin')}</span><span class="r">Dicetak: ${esc(nowId())} WIB</span></div>`;
 }
 
-export function buildBeritaAcara(it: AnyItem, meta: { catName?: string; subName?: string }, settings?: any, opt: PrintOptions = {}) {
-  const ps = resolvePrintSettings(settings, it);
+function reportTime(it: AnyItem): string {
+  const created = it?.createdAt?.toDate
+    ? it.createdAt.toDate().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })
+    : '';
+  return val(it?.waktuSubmit || created || it?.tanggal, '-');
+}
+
+function resolveBeritaAcaraFields(it: AnyItem, meta: BeritaAcaraMeta): BeritaAcaraField[] {
+  if (Array.isArray(meta.fields) && meta.fields.length) {
+    return meta.fields.filter((f) => f && f.key);
+  }
+  const stored = Array.isArray(it?.formatFields) ? it.formatFields : [];
+  if (stored.length) {
+    return stored
+      .map((f: any) => ({ key: String(f?.key || f?.label || ''), label: String(f?.label || f?.key || ''), type: f?.type }))
+      .filter((f: BeritaAcaraField) => f.key);
+  }
+  return [];
+}
+
+function resolvePhotoSrc(photo: any, item: AnyItem, index: number, meta: BeritaAcaraMeta): string {
+  if (!photo) return '';
+  if (meta.photoUrl) {
+    try {
+      const custom = meta.photoUrl(photo, item, index);
+      if (custom) return String(custom);
+    } catch {}
+  }
+  const direct = photo.previewSrc || photo.dataUrl || photo.src || photo.url || '';
+  if (direct) return String(direct);
+  const fileId = String(photo.fileId || driveFileIdFromLink(photo.link) || '').trim();
+  if (fileId) {
+    if (meta.token) {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      return `${origin}/api/admin/drive/preview/${encodeURIComponent(fileId)}?token=${encodeURIComponent(meta.token)}`;
+    }
+    return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200`;
+  }
+  return String(photo.link || '');
+}
+
+function renderPhotoLampiran(it: AnyItem, meta: BeritaAcaraMeta): string {
+  if (meta.includePhotos === false) return '';
+  const photos = Array.isArray(it?.photos) ? it.photos.filter(Boolean) : [];
+  if (!photos.length) return '';
+
+  const entries = photos.map((photo: any, index: number) => {
+    const src = resolvePhotoSrc(photo, it, index, meta);
+    if (!src) return null;
+    const fileId = String(photo?.fileId || driveFileIdFromLink(photo?.link) || '').trim();
+    const fallback = fileId
+      ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1200`
+      : '';
+    const onerror = fallback && fallback !== src
+      ? `this.onerror=null;this.src='${fallback}';`
+      : `this.style.visibility='hidden';`;
+    const fileName = String(photo?.namaFile || photo?.name || `Foto ${index + 1}`).trim();
+    const metaParts = [photo?.meta?.datetime, photo?.meta?.address]
+      .filter(Boolean)
+      .map((v: any) => String(v))
+      .join(' · ');
+    return { src, onerror, fileName, metaParts, n: index + 1 };
+  }).filter(Boolean) as Array<{ src: string; onerror: string; fileName: string; metaParts: string; n: number }>;
+
+  if (!entries.length) return '';
+
+  const rows: string[] = [];
+  for (let i = 0; i < entries.length; i += 2) {
+    const cells = [entries[i], entries[i + 1]].map((p) => p ? `<td class="foto-cell">
+        <div class="photo-wrap"><img src="${esc(p.src)}" alt="Foto ${p.n}" onerror="${esc(p.onerror)}"/></div>
+        <div class="foto-cap">FOTO ${p.n}</div>
+        <div class="foto-meta">${esc(p.fileName)}${p.metaParts ? ` · ${esc(p.metaParts)}` : ''}</div>
+      </td>` : `<td class="foto-cell foto-empty"></td>`).join('');
+    rows.push(`<tr>${cells}</tr>`);
+  }
+
+  return `<div class="lampiran">
+    <div class="lampiran-title">LAMPIRAN DOKUMENTASI</div>
+    <div class="lampiran-sub">Dokumentasi laporan ${esc(val(it?.reportId, '-'))} — ${esc(meta.catName || it?.categoryName || it?.categoryId || '-')} / ${esc(meta.subName || it?.subcategoryName || it?.subcategoryId || '-')}</div>
+    <table class="foto-grid"><tbody>${rows.join('')}</tbody></table>
+  </div>`;
+}
+
+function buildBeritaAcaraBody(it: AnyItem, meta: BeritaAcaraMeta, ps: PrintSettings): string {
+  const fields = resolveBeritaAcaraFields(it, meta)
+    .filter((f) => {
+      const key = String(f.key || '').trim();
+      const type = String(f.type || '').toLowerCase();
+      if (type === 'photo' || type === 'file') return false;
+      return !/^(reportid|id|waktusubmit|status|categoryid|subcategoryid)$/i.test(key);
+    });
+  const waktu = reportTime(it);
   const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
   const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
   const photos = Array.isArray(it.photos) ? it.photos : [];
-  const waktu = val(it.waktuSubmit || (it.createdAt?.toDate ? it.createdAt.toDate().toLocaleString('id-ID') : '') || it.tanggal);
-  const rows: Array<[string, any]> = [
-    ['ID Laporan', it.reportId],
-    ['Kategori / Subkategori', `${meta.catName || it.categoryId || '-'} / ${meta.subName || it.subcategoryId || '-'}`],
-    ['Waktu / Tanggal', waktu],
-    ['Lokasi', it.lokasi],
-    ['Pelapor / Petugas', it.pelapor],
-    ['Status', it.status || 'TERSIMPAN'],
-    ['Kronologi', it.kronologi],
-    ['Tindakan / Penanganan', it.tindakan],
-    ['Keterangan / Kendala', it.keterangan],
-  ];
-  if (hasGps) rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
-  if (photos.length) rows.push(['Dokumentasi Foto', `${photos.length} file${it.folderDrive ? ` (folder Drive tersedia)` : ''}`]);
-  else if (it.jumlahFoto != null) rows.push(['Dokumentasi Foto', `${it.jumlahFoto} file`]);
-  if (it.folderDrive) rows.push(['Folder Drive', it.folderDrive]);
-  if (it.rawText) rows.push(['Isi Laporan (mentah)', String(it.rawText).slice(0, 4000)]);
 
+  const coreRows: Array<[string, any]> = [
+    ['ID Laporan', it.reportId],
+    ['Kategori / Subkategori', `${meta.catName || it.categoryName || it.categoryId || '-'} / ${meta.subName || it.subcategoryName || it.subcategoryId || '-'}`],
+    ['Waktu / Tanggal', waktu],
+    ['Status', it.status || 'TERSIMPAN'],
+  ];
+  const rows: Array<[string, any]> = [...coreRows];
+
+  if (fields.length) {
+    for (const field of fields) {
+      const raw = meta.getValue ? meta.getValue(it, field.key, field) : fallbackValue(it, field.key);
+      rows.push([field.label || field.key, formatFieldValue(raw, field)]);
+    }
+    if (hasGps && !fields.some((f) => /lat|lng|gps|koordinat/i.test(`${f.key} ${f.label || ''}`))) {
+      rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
+    }
+  } else {
+    rows.push(
+      ['Lokasi', it.lokasi],
+      ['Pelapor / Petugas', it.pelapor],
+      ['Kronologi', it.kronologi],
+      ['Tindakan / Penanganan', it.tindakan],
+      ['Keterangan / Kendala', it.keterangan],
+    );
+    if (hasGps) rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
+    if (photos.length) rows.push(['Dokumentasi Foto', `${photos.length} file${it.folderDrive ? ' (folder Drive tersedia)' : ''}`]);
+    else if (it.jumlahFoto != null) rows.push(['Dokumentasi Foto', `${it.jumlahFoto} file`]);
+    if (it.folderDrive) rows.push(['Folder Drive', it.folderDrive]);
+    if (it.rawText) rows.push(['Isi Laporan (mentah)', String(it.rawText).slice(0, 4000)]);
+  }
+
+  const signDate = meta.date || fmtDateId(it.tanggal) || todayLong();
+  const lampiran = renderPhotoLampiran(it, meta);
   const body = `${renderKop(ps)}
     <div class="doc-title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
     <p class="para indent">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
-    <table class="meta">${rows.map(([k,v])=>`<tr><td class="k">${esc(k)}</td><td class="s">:</td><td>${esc(val(v)).replace(/\n/g,'<br/>')}</td></tr>`).join('')}</table>
+    <table class="meta">${rows.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td class="s">:</td><td class="v">${esc(val(v)).replace(/\r?\n/g, '<br/>')}</td></tr>`).join('')}</table>
     <p class="para">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
-    ${renderSign(ps.tandaTangan.beritaAcara, val(it.pelapor, ps.tandaTangan.beritaAcara.kiriNama || '(............................)'), waktu || todayLong())}
+    ${lampiran}
+    ${renderSign(ps.tandaTangan.beritaAcara, { forceRight: true, rightDate: signDate })}
     ${renderFooter(ps)}`;
-  const title = `Berita Acara - ${val(it.reportId,'Laporan')}`;
+  return body;
+}
+
+export function buildBeritaAcara(it: AnyItem, meta: BeritaAcaraMeta = {}, settings?: any, opt: PrintOptions = {}) {
+  const ps = resolvePrintSettings(settings, it);
+  const body = buildBeritaAcaraBody(it, meta, ps);
+  const title = `Berita Acara - ${val(it.reportId, 'Laporan')}`;
   return { title, html: buildPrintDocument(title, body, { orientation: 'portrait', ...opt }), orientation: (opt.orientation || 'portrait') as Orientation };
 }
 
@@ -245,8 +432,8 @@ export function buildRekap(items: AnyItem[], meta: RekapMeta, settings?: any, op
     { key: 'waktu', label: 'Waktu Submit', weight: 11 },
     ...(showCategory ? [{ key: 'cat', label: 'Kategori / Subkategori', weight: 14 }] : []),
     ...fields.map((f) => ({ key: `f:${f.key}`, fieldKey: f.key, label: f.label || f.key, weight: 11 })),
-    { key: 'foto', label: 'Foto', weight: 5, align: 'center' },
-    { key: 'gps', label: 'GPS', weight: 5, align: 'center' },
+    { key: 'foto', label: 'Foto', weight: 5, align: 'center' as const },
+    { key: 'gps', label: 'GPS', weight: 5, align: 'center' as const },
     { key: 'status', label: 'Status', weight: 9 },
   ];
   const totalWeight = columns.reduce((n, c) => n + c.weight, 0) || 1;
@@ -311,38 +498,13 @@ export function printDocumentHtml(html: string) {
   setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 350);
 }
 
-export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) => { catName?: string; subName?: string }, settingsOrResolver?: any, opt: PrintOptions = {}) {
+export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) => BeritaAcaraMeta | undefined, settingsOrResolver?: any, opt: PrintOptions = {}) {
   const blocks = items.map((it, idx) => {
     const ps = resolvePrintSettings(settingsOrResolver, it);
     const meta = metaFor(it) || {};
-    const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
-    const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
-    const photos = Array.isArray(it.photos) ? it.photos : [];
-    const waktu = val(it.waktuSubmit || (it.createdAt?.toDate ? it.createdAt.toDate().toLocaleString('id-ID') : '') || it.tanggal);
-    const rows: Array<[string, any]> = [
-      ['ID Laporan', it.reportId],
-      ['Kategori / Subkategori', `${meta.catName || it.categoryId || '-'} / ${meta.subName || it.subcategoryId || '-'}`],
-      ['Waktu / Tanggal', waktu],
-      ['Lokasi', it.lokasi],
-      ['Pelapor / Petugas', it.pelapor],
-      ['Status', it.status || 'TERSIMPAN'],
-      ['Kronologi', it.kronologi],
-      ['Tindakan / Penanganan', it.tindakan],
-      ['Keterangan / Kendala', it.keterangan],
-    ];
-    if (hasGps) rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
-    if (photos.length) rows.push(['Dokumentasi Foto', `${photos.length} file${it.folderDrive ? ` (folder Drive tersedia)` : ''}`]);
-    else if (it.jumlahFoto != null) rows.push(['Dokumentasi Foto', `${it.jumlahFoto} file`]);
-    if (it.folderDrive) rows.push(['Folder Drive', it.folderDrive]);
-    if (it.rawText) rows.push(['Isi Laporan (mentah)', String(it.rawText).slice(0, 4000)]);
-    const pageBreak = idx < items.length - 1 ? '<div style="page-break-after:always"></div>' : '';
-    return `${renderKop(ps)}
-      <div class="doc-title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
-      <p class="para indent">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
-      <table class="meta">${rows.map(([k,v])=>`<tr><td class="k">${esc(k)}</td><td class="s">:</td><td>${esc(val(v)).replace(/\n/g,'<br/>')}</td></tr>`).join('')}</table>
-      <p class="para">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
-      ${renderSign(ps.tandaTangan.beritaAcara, val(it.pelapor, ps.tandaTangan.beritaAcara.kiriNama || '(............................)'), waktu || todayLong())}
-      ${renderFooter(ps)}${pageBreak}`;
+    const body = buildBeritaAcaraBody(it, meta, ps);
+    const pageBreak = idx < items.length - 1 ? '<div class="page-break"></div>' : '';
+    return `${body}${pageBreak}`;
   }).join('\n');
   const title = items.length === 1 ? `Berita Acara - ${val(items[0]?.reportId,'Laporan')}` : `Berita Acara (${items.length} Laporan)`;
   return { title, html: buildPrintDocument(title, blocks || '<p>Tidak ada data.</p>', { orientation: 'portrait', ...opt }), orientation: (opt.orientation || 'portrait') as Orientation };

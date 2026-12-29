@@ -339,7 +339,7 @@ export default function Rekap() {
   useEffect(() => {
     (async () => {
       try {
-        const r = await api<{ success: true; categories: ReportCategory[]; subcategories: ReportSubcategory[] }>('/api/admin/categories', { headers: authHeaders(token) });
+        const r = await api<{ success: true; categories: ReportCategory[]; subcategories: ReportSubcategory[] }>('/api/admin/categories', { headers: authHeaders(token), fresh: true } as any);
         setCats(r.categories || []);
         setSubs(r.subcategories || []);
         if (!isSuper && (r.categories || []).length === 1) setCatId(r.categories[0].id);
@@ -397,6 +397,23 @@ export default function Rekap() {
     ];
   }, [selectedSub]);
 
+  const editFields = useMemo((): Array<{ key: string; label: string; type?: string }> => {
+    if (!editItem) return formatFields;
+    const sub = subs.find((s) => s.id === editItem.subcategoryId);
+    if (sub?.format?.fields?.length) {
+      return sub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
+    }
+    if (Array.isArray(editItem.formatFields) && editItem.formatFields.length) {
+      return editItem.formatFields
+        .map((f: any) => ({ key: String(f?.key || f?.label || ''), label: String(f?.label || f?.key || ''), type: f?.type }))
+        .filter((f: { key: string }) => f.key);
+    }
+    const dv = editItem.dynamicValues || editItem.parsed?.dynamic || editItem.dynamic || {};
+    const keys = Object.keys(dv);
+    if (keys.length) return keys.map((k) => ({ key: k, label: k }));
+    return formatFields;
+  }, [editItem, subs, formatFields]);
+
   const catName = useCallback((id: string) => cats.find(c => c.id === id)?.name || id || '-', [cats]);
   const subName = useCallback((id: string) => subs.find(s => s.id === id)?.name || id || '-', [subs]);
 
@@ -438,8 +455,14 @@ export default function Rekap() {
       keterangan: it.keterangan || getVal(it, 'keterangan'),
       status: it.status || 'TERSIMPAN',
     };
-    for (const f of formatFields) {
-      if (!form[f.key]) form[f.key] = getVal(it, f.key);
+    const sub = subs.find((s) => s.id === it.subcategoryId);
+    const itemFields: Array<{ key: string }> = sub?.format?.fields?.length
+      ? sub.format.fields.map((f: FormatField) => ({ key: f.key }))
+      : (Array.isArray(it.formatFields) && it.formatFields.length
+          ? it.formatFields.map((f: any) => ({ key: String(f?.key || f?.label || '') })).filter((f: { key: string }) => f.key)
+          : formatFields);
+    for (const f of itemFields) {
+      if (form[f.key] === undefined || form[f.key] === '') form[f.key] = getVal(it, f.key);
     }
     setEditItem(it);
     setEditForm(form);
@@ -449,7 +472,16 @@ export default function Rekap() {
     if (!editItem) return;
     setBusy(true); setErr(''); setMsg('');
     try {
-      await api(`/api/admin/rekap/${editItem.id}`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(editForm) });
+      const payload: Record<string, any> = { ...editForm };
+      for (const f of editFields) {
+        if ((f as any).type === 'checklist') {
+          payload[f.key] = String(editForm[f.key] || '')
+            .split(',')
+            .map((v) => v.trim())
+            .filter(Boolean);
+        }
+      }
+      await api(`/api/admin/rekap/${editItem.id}`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(payload) });
       setMsg(`Laporan ${editItem.reportId || ''} diperbarui.`);
       setEditItem(null);
       void load();
@@ -525,10 +557,37 @@ export default function Rekap() {
     window.open(`https://wa.me/?text=${encodeURIComponent(buildWaFor(it))}`, '_blank', 'noopener,noreferrer');
   }, [buildWaFor]);
 
+  const baFieldsFor = useCallback((it: RekapItem) => {
+    const sub = subs.find((s) => s.id === it?.subcategoryId);
+    if (sub?.format?.fields?.length) {
+      return sub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
+    }
+    if (Array.isArray(it?.formatFields) && it.formatFields.length) {
+      return it.formatFields
+        .map((f: any) => ({ key: String(f?.key || f?.label || ''), label: String(f?.label || f?.key || ''), type: f?.type }))
+        .filter((f: { key: string }) => f.key);
+    }
+    const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
+    const keys = Object.keys(dv);
+    if (keys.length) return keys.map((k) => ({ key: k, label: k }));
+    return formatFields.map((f) => ({ key: f.key, label: f.label, type: f.type }));
+  }, [subs, formatFields]);
+
+  const baValueFor = useCallback((it: RekapItem, key: string) => formatCellValue(key, getVal(it, key)), []);
+
+  const baMetaFor = useCallback((it: RekapItem) => ({
+    catName: catName(it.categoryId),
+    subName: subName(it.subcategoryId),
+    fields: baFieldsFor(it),
+    getValue: baValueFor,
+    token: token || '',
+  }), [catName, subName, baFieldsFor, baValueFor, token]);
+
   const printBA = useCallback(async (it: RekapItem) => {
     const ps = await loadPrintSet(it.categoryId, true);
-    setPrintJob({ orientation: 'portrait', build: (opt) => buildBeritaAcara(it, { catName: catName(it.categoryId), subName: subName(it.subcategoryId) }, ps, opt) });
-  }, [loadPrintSet, catName, subName]);
+    const meta = baMetaFor(it);
+    setPrintJob({ orientation: 'portrait', build: (opt) => buildBeritaAcara(it, meta, ps, opt) });
+  }, [loadPrintSet, baMetaFor]);
 
   const selectedItems = useMemo(() => filtered.filter(it => selRows.has(it.id)), [filtered, selRows]);
 
@@ -544,12 +603,12 @@ export default function Rekap() {
       orientation: 'portrait',
       build: (opt) => buildBeritaAcaraBulk(
         selectedItems,
-        (it) => ({ catName: catName(it.categoryId), subName: subName(it.subcategoryId) }),
+        (it) => baMetaFor(it),
         (it: RekapItem) => settingsByCategory.get(String(it.categoryId || '')) || fallbackSettings || mergePrintSettings(DEFAULT_PRINT_SETTINGS),
         opt,
       ),
     });
-  }, [selectedItems, loadPrintSet, catName, subName]);
+  }, [selectedItems, loadPrintSet, baMetaFor]);
 
   const trashSelected = useCallback(async () => {
     if (!selectedItems.length) return;
@@ -912,7 +971,7 @@ export default function Rekap() {
       >
         <div className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
-            {formatFields.map(f => {
+            {editFields.map(f => {
               const type = (f as any).type || 'text';
               const val = editForm[f.key] || '';
               const set = (v: string) => setEditForm(prev => ({ ...prev, [f.key]: v }));
@@ -932,7 +991,7 @@ export default function Rekap() {
               );
             })}
           </div>
-          {editItem?.folderDrive && <div className="text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a> · Tersimpan di Firestore.</div>}
+          {editItem?.folderDrive && <div className="text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a></div>}
         </div>
       </Modal>
 
@@ -942,7 +1001,7 @@ export default function Rekap() {
           <button onClick={() => setTrashItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button>
           <button disabled={busy} onClick={() => void doTrash()} className="rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Pindahkan ke Sampah</button>
         </>}>
-        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b> (Firestore). File/folder Drive dicoba dipindahkan ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b>. File/folder Drive dicoba dipindahkan ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
       </Modal>
 
       <ImageLightbox open={lb.open} images={lb.images} index={lb.index} onClose={() => setLb(s => ({ ...s, open: false }))} onIndex={i => setLb(s => ({ ...s, index: i }))} />

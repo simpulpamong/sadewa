@@ -524,7 +524,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         message: (
           <div className="space-y-2.5 text-sm leading-relaxed">
             <div>
-              <b>{subRes?.reportId || reportId}</b> tersimpan di Firestore. {ready.length} foto terunggah ke Google Drive.
+              <b>{subRes?.reportId || reportId}</b> tersimpan. {ready.length} foto terunggah ke Google Drive.
               {subRes?.draftRemoved ? ' Draft server ikut dihapus.' : ''}
             </div>
             <div className="flex flex-wrap gap-2">

@@ -58,7 +58,8 @@ const DEFAULT_TTD: TTDSettings = {
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   kop: DEFAULT_KOP,
   tandaTangan: {
-    beritaAcara: { ...DEFAULT_TTD },
+    // Berita Acara selalu memakai blok tanda tangan sebelah kanan.
+    beritaAcara: { ...DEFAULT_TTD, layout: 'kanan', kiriJabatan: '', kiriNama: '', kiriNip: '' },
     rekap: { ...DEFAULT_TTD, kiriJabatan: 'Dibuat oleh,' },
   },
   footer: 'Dicetak dari SADEWA Admin — Satpol PP Kabupaten Ponorogo',
@@ -108,6 +109,14 @@ export function mergePrintSettings(partial?: Partial<PrintSettings> | null): Pri
   };
   merged.kop.logoLeftUrl = normalizeKopLogoValue(merged.kop.logoLeftUrl);
   merged.kop.logoRightUrl = normalizeKopLogoValue(merged.kop.logoRightUrl);
+  // Berita Acara hanya memiliki satu blok penandatangan di sisi kanan.
+  merged.tandaTangan.beritaAcara = {
+    ...merged.tandaTangan.beritaAcara,
+    layout: 'kanan',
+    kiriJabatan: '',
+    kiriNama: '',
+    kiriNip: '',
+  };
   return merged;
 }
 

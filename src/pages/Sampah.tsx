@@ -87,7 +87,7 @@ export default function Sampah() {
     setBusy(true); setMsg(''); setErr('');
     try {
       await api(`/api/admin/rekap/${it.id}/restore`, { method: 'POST', headers: authHeaders(token) });
-      setMsg(`Dipulihkan: ${it.reportId || it.id}. Data dikembalikan di Firestore.`);
+      setMsg(`Dipulihkan: ${it.reportId || it.id}. Data dikembalikan.`);
       void load();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -97,7 +97,7 @@ export default function Sampah() {
     setBusy(true); setMsg(''); setErr(''); setConfirm(null);
     try {
       await api(`/api/admin/rekap/${it.id}`, { method: 'DELETE', headers: authHeaders(token) });
-      setMsg(`Dihapus permanen: ${it.reportId || it.id}. Data dihapus dari Firestore; file Drive dicoba dihapus.`);
+      setMsg(`Dihapus permanen: ${it.reportId || it.id}. Data dihapus permanen; file Drive dicoba dihapus.`);
       void load();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -128,7 +128,7 @@ export default function Sampah() {
     if (!items.length) return;
     const ok = await dialog.confirm({
       title: 'Hapus Permanen Semua',
-      message: `Hapus permanen ${items.length} laporan di sampah? Data Firestore dan file Drive akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`,
+      message: `Hapus permanen ${items.length} laporan di sampah? Data laporan dan file Drive akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`,
       confirmLabel: 'Hapus Permanen Semua',
       cancelLabel: 'Batal',
       tone: 'danger',
@@ -355,7 +355,7 @@ export default function Sampah() {
             )}
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3.5 py-3 text-xs text-amber-700 dark:text-amber-300">
               <AlertTriangle className="inline h-3.5 w-3.5 mr-1" />
-              Hapus Permanen menghapus data dari Firestore dan mencoba menghapus folder Drive. Tindakan ini tidak dapat dibatalkan dari aplikasi.
+              Hapus Permanen menghapus data laporan dan mencoba menghapus folder Drive. Tindakan ini tidak dapat dibatalkan dari aplikasi.
             </div>
           </div>
         )}
@@ -374,7 +374,7 @@ export default function Sampah() {
         </>}
       >
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Laporan <b>{confirm?.reportId}</b> akan dihapus permanen dari Firestore dan file/folder Drive akan dicoba dihapus permanen. Tindakan ini tidak dapat dibatalkan dari aplikasi.
+          Laporan <b>{confirm?.reportId}</b> akan dihapus permanen beserta file/folder Drive-nya. Tindakan ini tidak dapat dibatalkan dari aplikasi.
         </p>
       </Modal>
 

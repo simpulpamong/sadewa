@@ -217,3 +217,110 @@ export function aliasSuggestions(field: FormatField): string[] {
   return Array.from(new Set(base.filter(Boolean)));
 }
 
+/* -------------------------------------------------------------------------- */
+/* Ekspor / impor JSON format                                                  */
+/* -------------------------------------------------------------------------- */
+
+const IMPORT_FIELD_TYPES = new Set<string>([
+  ...FIELD_TYPE_META.map(m => m.type),
+  'photo',
+  'file',
+]);
+
+export function splitFormatList(value: unknown): string[] {
+  const raw = Array.isArray(value)
+    ? value
+    : (typeof value === 'string' ? value.split(/\r?\n|,\s*/) : []);
+  return Array.from(new Set(
+    raw.map((v: any) => String(v ?? '').trim()).filter(Boolean),
+  ));
+}
+
+export function serializeFormatField(field: FormatField, withSuggestedAliases = false): Record<string, any> {
+  const aliases = splitFormatList(field.aliases || []);
+  if (withSuggestedAliases) {
+    for (const suggested of aliasSuggestions(field).slice(0, 2)) {
+      if (suggested && !aliases.includes(suggested)) aliases.push(suggested);
+    }
+  }
+  const out: Record<string, any> = {
+    key: field.key,
+    label: field.label,
+    aliases,
+    required: Boolean(field.required),
+    type: field.type || 'text',
+  };
+  if (field.placeholder && String(field.placeholder).trim()) out.placeholder = String(field.placeholder);
+  if (field.helper && String(field.helper).trim()) out.helper = String(field.helper);
+  if (metaOf(field.type).needsOptions) {
+    const options = splitFormatList(field.options || []);
+    if (options.length) out.options = options;
+  }
+  return out;
+}
+
+export function normalizeImportedField(raw: any, index: number, seenKeys: Set<string>): FormatField {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`Kolom ke-${index + 1} tidak valid.`);
+  }
+  const rawLabel = String(raw.label ?? raw.title ?? raw.name ?? '').trim();
+  const rawKey = String(raw.key ?? raw.id ?? '').trim();
+  if (!rawLabel && !rawKey) throw new Error(`Kolom ke-${index + 1} tidak memiliki label atau key.`);
+
+  const label = rawLabel || rawKey;
+  const key = slugKey(rawKey || label);
+  if (!key) throw new Error(`Key kolom "${label}" tidak valid.`);
+  if (seenKeys.has(key)) throw new Error(`Key kolom duplikat: "${key}".`);
+  seenKeys.add(key);
+
+  const type = IMPORT_FIELD_TYPES.has(String(raw.type || '')) ? (raw.type as FormatFieldType) : 'text';
+  const aliases = splitFormatList(raw.aliases).slice(0, 24);
+  const options = metaOf(type).needsOptions ? splitFormatList(raw.options).slice(0, 40) : [];
+  if (metaOf(type).needsOptions && !options.length) {
+    throw new Error(`Kolom "${label}" (${FIELD_TYPE_LABEL[type] || type}) membutuhkan minimal satu opsi.`);
+  }
+  const required = raw.required === true || raw.required === 'true' || raw.required === 1 || raw.required === '1';
+
+  return {
+    key,
+    label,
+    aliases,
+    required,
+    type,
+    options: metaOf(type).needsOptions ? options : undefined,
+    placeholder: typeof raw.placeholder === 'string' ? raw.placeholder : '',
+    helper: typeof raw.helper === 'string' ? raw.helper : '',
+  };
+}
+
+export function composeImportedTemplate(incoming: any): string {
+  const rawTpl = String(incoming?.whatsappTemplate || incoming?.template || '');
+  const header = String(incoming?.whatsappHeader || '').trim();
+  const footer = String(incoming?.whatsappFooter || '').trim();
+  return (header || footer) ? [header, rawTpl.trim(), footer].filter(Boolean).join('\n\n') : rawTpl;
+}
+
+/** Validasi & normalisasi isi berkas JSON format sebelum diterapkan ke editor. */
+export function parseFormatImport(parsed: unknown): { fields: FormatField[]; template: string } {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Struktur berkas JSON tidak dikenali.');
+  }
+  const root = parsed as any;
+  const incoming = root.format && typeof root.format === 'object' && !Array.isArray(root.format)
+    ? root.format
+    : root;
+  if (!Array.isArray(incoming.fields)) {
+    throw new Error('Berkas tidak memuat daftar kolom (format.fields).');
+  }
+  if (!incoming.fields.length) {
+    throw new Error('Daftar kolom pada berkas kosong. Tambahkan minimal satu kolom.');
+  }
+
+  const seen = new Set<string>();
+  const fields: FormatField[] = incoming.fields.map((f: any, i: number) => normalizeImportedField(f, i, seen));
+  const template = composeImportedTemplate(incoming);
+  if (template.length > 20000) throw new Error('Template pesan melebihi 20.000 karakter.');
+  const check = validateFormat(fields, template, template);
+  if (!check.ok) throw new Error(check.errors[0] || 'Format pada berkas tidak valid.');
+  return { fields, template };
+}

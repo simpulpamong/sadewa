@@ -77,7 +77,7 @@ export default function KategoriFolder() {
   const provision = async (cat: ReportCategory) => {
     const ok = await dialog.confirm({
       title: 'Otomasi & Aktifkan Kategori', tone: 'info', confirmLabel: 'Aktifkan',
-      message: <>Siapkan Folder Drive (foto) dan Spreadsheet ekspor (opsional) untuk <b>{cat.name}</b>? Database utama laporan tetap Firestore.</>,
+      message: <>Siapkan Folder Drive (foto) dan Spreadsheet ekspor (opsional) untuk <b>{cat.name}</b>?</>,
     });
     if (!ok) return;
     setBusy(cat.id);
