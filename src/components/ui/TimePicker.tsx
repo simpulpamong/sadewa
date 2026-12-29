@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Clock, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -27,7 +27,109 @@ export interface TimePickerProps {
   id?: string;
 }
 
-const QUICK_PRESETS = ['06:30', '07:00', '08:00', '12:00', '13:00', '17:00'];
+const ITEM_H = 40;
+const VISIBLE = 5;
+const PAD = Math.floor(VISIBLE / 2) * ITEM_H;
+
+function WheelColumn({
+  label,
+  values,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  values: number[];
+  selected: number;
+  onSelect: (v: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | null>(null);
+  const internal = useRef(false);
+
+  const indexFor = useCallback((v: number) => {
+    const idx = values.indexOf(v);
+    return idx >= 0 ? idx : 0;
+  }, [values]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const idx = indexFor(selected);
+    internal.current = true;
+    el.scrollTop = idx * ITEM_H;
+    const t = window.setTimeout(() => { internal.current = false; }, 60);
+    return () => window.clearTimeout(t);
+  }, [selected, indexFor]);
+
+  const settle = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const idx = Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / ITEM_H)));
+    const next = values[idx];
+    el.scrollTo({ top: idx * ITEM_H, behavior: 'smooth' });
+    if (next !== selected) onSelect(next);
+  }, [values, selected, onSelect]);
+
+  const onScroll = () => {
+    if (internal.current) return;
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(settle, 80);
+  };
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col items-center">
+      <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">{label}</div>
+      <div className="relative w-full" style={{ height: ITEM_H * VISIBLE }}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2 rounded-xl border border-blue-500/20 bg-blue-500/10"
+          style={{ height: ITEM_H }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10"
+          style={{ height: PAD, background: 'linear-gradient(to bottom, var(--picker-bg, #fff) 10%, transparent)' }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10"
+          style={{ height: PAD, background: 'linear-gradient(to top, var(--picker-bg, #fff) 10%, transparent)' }}
+        />
+        <div
+          ref={ref}
+          onScroll={onScroll}
+          className="h-full overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ scrollSnapType: 'y mandatory', paddingTop: PAD, paddingBottom: PAD }}
+        >
+          {values.map((v) => {
+            const active = v === selected;
+            return (
+              <button
+                key={v}
+                type="button"
+                onClick={() => {
+                  const el = ref.current;
+                  const idx = values.indexOf(v);
+                  if (el) el.scrollTo({ top: idx * ITEM_H, behavior: 'smooth' });
+                  onSelect(v);
+                }}
+                className={cn(
+                  'flex w-full items-center justify-center tabular-nums transition-[color,transform,opacity] duration-150',
+                  active
+                    ? 'text-[22px] font-bold text-blue-600 dark:text-blue-400'
+                    : 'text-[15px] font-medium text-slate-400 dark:text-slate-500 opacity-75 hover:opacity-100',
+                )}
+                style={{ height: ITEM_H, scrollSnapAlign: 'center' }}
+              >
+                {pad2(v)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function TimePicker({ value, onChange, disabled = false, className = '', placeholder = 'Pilih jam', minuteStep = 5, id }: TimePickerProps) {
   const [open, setOpen] = useState(false);
@@ -52,14 +154,15 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
     const r = btn.getBoundingClientRect();
     const spaceBelow = window.innerHeight - r.bottom - 8;
     const spaceAbove = r.top - 8;
-    const up = spaceBelow < 300 && spaceAbove > spaceBelow;
-    const width = Math.max(r.width, 248);
+    const panelH = 360;
+    const up = spaceBelow < panelH && spaceAbove > spaceBelow;
+    const width = Math.max(r.width, 300);
     const left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - width - 8));
-    const top = up ? Math.max(8, r.top - 320) : r.bottom + 6;
+    const top = up ? Math.max(8, r.top - panelH - 6) : r.bottom + 6;
     setPos({ top, left, width, up });
   };
 
-  useLayoutEffect(() => { if (open) computePos(); }, [open]);  
+  useLayoutEffect(() => { if (open) computePos(); }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,7 +184,7 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open]);  
+  }, [open]);
 
   const setHM = (h: number, m: number) => onChange(`${pad2(h)}:${pad2(m)}`);
   const display = hasValue ? `${pad2(parsed.h)}:${pad2(parsed.m)}` : '';
@@ -94,44 +197,40 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
       style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 11500 }}
       className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xl shadow-slate-900/15 dark:shadow-black/40 overflow-hidden"
     >
-      <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-slate-700">
-        <div className="p-2">
-          <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Jam</div>
-          <div className="max-h-56 space-y-1 overflow-y-auto pr-1 custom-scrollbar">
-            {hours.map((h) => (
-              <button key={h} type="button" onClick={() => setHM(h, parsed.m)}
-                className={cn('w-full rounded-lg px-2.5 py-1.5 text-sm font-semibold text-center transition-colors', h === parsed.h ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/60')}>
-                {pad2(h)}
-              </button>
-            ))}
-          </div>
+      <div className="px-4 pt-3 pb-2 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between gap-3">
+        <div className="inline-flex items-end gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-3 py-1.5">
+          <span className="min-w-[2.6ch] text-center text-[28px] font-bold leading-none tabular-nums text-blue-600 dark:text-blue-400">{pad2(parsed.h)}</span>
+          <span className="pb-1 text-[28px] font-bold leading-none text-slate-400">:</span>
+          <span className="min-w-[2.6ch] text-center text-[28px] font-bold leading-none tabular-nums text-blue-600 dark:text-blue-400">{pad2(parsed.m)}</span>
+          <span className="ml-1 pb-1 text-[10px] font-extrabold tracking-[0.06em] text-slate-400">WIB</span>
         </div>
-        <div className="p-2">
-          <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Menit</div>
-          <div className="max-h-56 space-y-1 overflow-y-auto pr-1 custom-scrollbar">
-            {minutes.map((m) => (
-              <button key={m} type="button" onClick={() => { setHM(parsed.h, m); setOpen(false); }}
-                className={cn('w-full rounded-lg px-2.5 py-1.5 text-sm font-semibold text-center transition-colors', m === parsed.m ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/60')}>
-                {pad2(m)}
-              </button>
-            ))}
-          </div>
-        </div>
+        <div className="text-[11px] text-slate-400">24 jam</div>
       </div>
-      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 dark:border-slate-700 px-3 py-2 custom-scrollbar">
-        {QUICK_PRESETS.map((p) => (
-          <button key={p} type="button" onClick={() => { onChange(p); setOpen(false); }}
-            className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
-            {p}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-700 px-3 py-2">
-        <span className={cn('text-xs font-semibold font-mono', hasValue ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400')}>{display ? `${display} WIB` : 'Belum dipilih'}</span>
-        <div className="flex items-center gap-2">
-          {hasValue && <button type="button" onClick={() => onChange('')} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-rose-500"><X className="h-3.5 w-3.5" />Hapus</button>}
-          <button type="button" onClick={() => setOpen(false)} className="rounded-lg bg-slate-100 dark:bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition">Tutup</button>
+
+      <div className="px-3 py-3 [--picker-bg:#fff] dark:[--picker-bg:#1e293b]">
+        <div className="flex items-stretch gap-2">
+          <WheelColumn label="Jam" values={hours} selected={parsed.h} onSelect={(h) => setHM(h, parsed.m)} />
+          <div className="flex items-center pb-1 pt-6 text-2xl font-bold text-slate-300 dark:text-slate-600">:</div>
+          <WheelColumn label="Menit" values={minutes} selected={parsed.m} onSelect={(m) => setHM(parsed.h, m)} />
         </div>
+        <p className="mt-2 text-center text-[11px] text-slate-400">Geser untuk memilih jam &amp; menit.</p>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-700/60 px-3 py-2.5">
+        <button
+          type="button"
+          onClick={() => { onChange(''); setOpen(false); }}
+          className="rounded-xl px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400 transition"
+        >
+          Hapus
+        </button>
+        <button
+          type="button"
+          onClick={() => { const now = new Date(); setHM(now.getHours(), now.getMinutes()); }}
+          className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+        >
+          Sekarang
+        </button>
       </div>
     </div>,
     document.body,
@@ -144,19 +243,28 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
         id={id}
         type="button"
         disabled={disabled}
-        onClick={() => !disabled && setOpen((v) => !v)}
+        onClick={() => !disabled && setOpen(o => !o)}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={cn(
-          'w-full flex items-center justify-between gap-2 rounded-xl border bg-white dark:bg-[#0F172A] px-3.5 py-2.5 text-sm text-left transition',
-          disabled ? 'opacity-50 cursor-not-allowed' : 'hover:border-slate-300 dark:hover:border-slate-600',
-          open ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200 dark:border-slate-700',
+          'flex w-full items-center gap-2 rounded-xl border bg-white dark:bg-[#0B1120] px-3.5 py-2.5 text-left text-sm transition',
+          'border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500',
+          open && 'border-blue-500 ring-2 ring-blue-500/15 dark:border-blue-500',
+          disabled && 'opacity-50 cursor-not-allowed',
         )}
       >
-        <span className={cn('inline-flex min-w-0 items-center gap-2', display ? 'text-slate-700 dark:text-slate-100' : 'text-slate-400')}>
-          <Clock className="h-4 w-4 shrink-0 text-slate-400" />
-          <span className="truncate font-mono">{display || placeholder}</span>
+        <Clock className={cn('h-4 w-4 shrink-0', hasValue ? 'text-blue-500' : 'text-slate-400')} />
+        <span className={cn('min-w-0 flex-1 truncate', hasValue ? 'text-slate-700 dark:text-slate-100' : 'text-slate-400')}>
+          {display || placeholder}
         </span>
+        <span className="text-[10px] font-semibold text-slate-400 mr-1">WIB</span>
+        {hasValue && !disabled ? (
+          <span role="button" tabIndex={-1} aria-label="Kosongkan jam"
+            onClick={(e) => { e.stopPropagation(); onChange(''); }}
+            className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700">
+            <X className="h-3.5 w-3.5" />
+          </span>
+        ) : null}
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
       </button>
       {menu}
