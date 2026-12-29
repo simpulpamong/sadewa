@@ -347,21 +347,14 @@ export default function Rekap() {
     })();
   }, [token, isSuper]);
 
-  const loadPrintSet = useCallback(async (fresh = false) => {
+  const loadPrintSet = useCallback(async (categoryId?: string, fresh = false) => {
     try {
-      const r = await api<any>('/api/admin/print-settings', { headers: authHeaders(token), fresh });
+      const qs = categoryId ? `?categoryId=${encodeURIComponent(categoryId)}` : '';
+      const r = await api<any>(`/api/admin/print-settings${qs}`, { headers: authHeaders(token), fresh });
       if (r?.settings) return mergePrintSettings(r.settings);
     } catch {}
     return mergePrintSettings(DEFAULT_PRINT_SETTINGS);
   }, [token]);
-
-  useEffect(() => { loadPrintSet(true); }, [loadPrintSet]);
-  useEffect(() => {
-    const ref = () => { if (document.visibilityState === 'visible') loadPrintSet(true); };
-    document.addEventListener('visibilitychange', ref);
-    window.addEventListener('focus', ref);
-    return () => { document.removeEventListener('visibilitychange', ref); window.removeEventListener('focus', ref); };
-  }, [loadPrintSet]);
 
   const load = useCallback(async () => {
     setLoading(true); setErr('');
@@ -533,7 +526,7 @@ export default function Rekap() {
   }, [buildWaFor]);
 
   const printBA = useCallback(async (it: RekapItem) => {
-    const ps = await loadPrintSet(true);
+    const ps = await loadPrintSet(it.categoryId, true);
     setPrintJob({ orientation: 'portrait', build: (opt) => buildBeritaAcara(it, { catName: catName(it.categoryId), subName: subName(it.subcategoryId) }, ps, opt) });
   }, [loadPrintSet, catName, subName]);
 
@@ -541,10 +534,20 @@ export default function Rekap() {
 
   const printSelectedBA = useCallback(async () => {
     if (!selectedItems.length) return;
-    const ps = await loadPrintSet(true);
+    const categoryIds = Array.from(new Set(selectedItems.map((it) => String(it.categoryId || '')).filter(Boolean)));
+    const settingsByCategory = new Map<string, Awaited<ReturnType<typeof loadPrintSet>>>();
+    await Promise.all(categoryIds.map(async (cid) => {
+      settingsByCategory.set(cid, await loadPrintSet(cid, true));
+    }));
+    const fallbackSettings = categoryIds.length ? null : await loadPrintSet(undefined, true);
     setPrintJob({
       orientation: 'portrait',
-      build: (opt) => buildBeritaAcaraBulk(selectedItems, (it) => ({ catName: catName(it.categoryId), subName: subName(it.subcategoryId) }), ps, opt),
+      build: (opt) => buildBeritaAcaraBulk(
+        selectedItems,
+        (it) => ({ catName: catName(it.categoryId), subName: subName(it.subcategoryId) }),
+        (it: RekapItem) => settingsByCategory.get(String(it.categoryId || '')) || fallbackSettings || mergePrintSettings(DEFAULT_PRINT_SETTINGS),
+        opt,
+      ),
     });
   }, [selectedItems, loadPrintSet, catName, subName]);
 
@@ -637,7 +640,24 @@ export default function Rekap() {
           <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
             <Download className="w-4 h-4" />CSV
           </button>
-          <button onClick={async () => { const ps = await loadPrintSet(true); setPrintJob({ orientation: 'landscape', build: (opt) => buildRekap(filtered, { catName: cats.find(c => c.id === catId)?.name, subName: subs.find(s => s.id === subId)?.name, start: dateRange.start, end: dateRange.end, scope: scopeNote || undefined }, ps, opt) }); }}
+          <button onClick={async () => {
+            const ps = await loadPrintSet(catId || undefined, true);
+            setPrintJob({
+              orientation: 'landscape',
+              build: (opt) => buildRekap(filtered, {
+                catName: cats.find(c => c.id === catId)?.name,
+                subName: subs.find(s => s.id === subId)?.name,
+                start: dateRange.start,
+                end: dateRange.end,
+                scope: scopeNote || undefined,
+                showCategory: !subId,
+                fields: formatFields.map(f => ({ key: f.key, label: f.label })),
+                getValue: (it: RekapItem, key: string) => formatCellValue(key, getVal(it, key)),
+                catNameFor: (it: RekapItem) => catName(it.categoryId),
+                subNameFor: (it: RekapItem) => subName(it.subcategoryId),
+              }, ps, opt),
+            });
+          }}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
             <Printer className="w-4 h-4" />Cetak
           </button>

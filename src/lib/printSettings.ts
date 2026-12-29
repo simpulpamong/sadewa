@@ -1,3 +1,5 @@
+export type TtdLayout = 'kanan' | 'kanan-kiri';
+
 export interface KopSettings {
   instansi1: string;
   instansi2: string;
@@ -12,11 +14,15 @@ export interface KopSettings {
 }
 
 export interface TTDSettings {
+  /** Susunan blok tanda tangan: hanya kanan, atau kanan & kiri. */
+  layout: TtdLayout;
   kiriJabatan: string;
   kiriNama: string;
+  kiriNip: string;
   kananKota: string;
   kananJabatan: string;
   kananNama: string;
+  kananNip: string;
 }
 
 export interface PrintSettings {
@@ -39,26 +45,64 @@ const DEFAULT_KOP: KopSettings = {
 };
 
 const DEFAULT_TTD: TTDSettings = {
+  layout: 'kanan-kiri',
   kiriJabatan: 'Yang Melaporkan,',
   kiriNama: '',
+  kiriNip: '',
   kananKota: 'Ponorogo,',
   kananJabatan: 'Kepala Satpol PP Kabupaten Ponorogo',
   kananNama: '',
+  kananNip: '',
 };
 
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   kop: DEFAULT_KOP,
-  tandaTangan: { beritaAcara: { ...DEFAULT_TTD }, rekap: { ...DEFAULT_TTD, kiriJabatan: 'Dibuat oleh,' } },
+  tandaTangan: {
+    beritaAcara: { ...DEFAULT_TTD },
+    rekap: { ...DEFAULT_TTD, kiriJabatan: 'Dibuat oleh,' },
+  },
   footer: 'Dicetak dari SADEWA Admin — Satpol PP Kabupaten Ponorogo',
 };
 
+function normalizeLayout(rawLayout: unknown, rawSign: any, fallback: TtdLayout): TtdLayout {
+  if (rawLayout === 'kanan' || rawLayout === 'kanan-kiri') return rawLayout;
+  const hasLeftKey = ['kiriJabatan', 'kiriNama', 'kiriNip'].some((k) => rawSign && Object.prototype.hasOwnProperty.call(rawSign, k));
+  if (hasLeftKey) {
+    const hasLeftValue = [rawSign?.kiriJabatan, rawSign?.kiriNama, rawSign?.kiriNip]
+      .some((v) => String(v ?? '').trim().length > 0);
+    return hasLeftValue ? 'kanan-kiri' : 'kanan';
+  }
+  return fallback;
+}
+
+function mergeTtd(partial: any, fallback: TTDSettings): TTDSettings {
+  const raw = partial && typeof partial === 'object' ? partial : {};
+  return {
+    layout: normalizeLayout(raw.layout, raw, fallback.layout),
+    kiriJabatan: String(raw.kiriJabatan ?? fallback.kiriJabatan),
+    kiriNama: String(raw.kiriNama ?? fallback.kiriNama),
+    kiriNip: String(raw.kiriNip ?? fallback.kiriNip),
+    kananKota: String(raw.kananKota ?? fallback.kananKota),
+    kananJabatan: String(raw.kananJabatan ?? fallback.kananJabatan),
+    kananNama: String(raw.kananNama ?? fallback.kananNama),
+    kananNip: String(raw.kananNip ?? fallback.kananNip),
+  };
+}
+
 export function mergePrintSettings(partial?: Partial<PrintSettings> | null): PrintSettings {
-  if (!partial) return { ...DEFAULT_PRINT_SETTINGS };
-  const merged = {
+  if (!partial) return {
+    kop: { ...DEFAULT_PRINT_SETTINGS.kop },
+    tandaTangan: {
+      beritaAcara: { ...DEFAULT_PRINT_SETTINGS.tandaTangan.beritaAcara },
+      rekap: { ...DEFAULT_PRINT_SETTINGS.tandaTangan.rekap },
+    },
+    footer: DEFAULT_PRINT_SETTINGS.footer,
+  };
+  const merged: PrintSettings = {
     kop: { ...DEFAULT_PRINT_SETTINGS.kop, ...(partial.kop || {}) },
     tandaTangan: {
-      beritaAcara: { ...DEFAULT_PRINT_SETTINGS.tandaTangan.beritaAcara, ...(partial.tandaTangan?.beritaAcara || {}) },
-      rekap: { ...DEFAULT_PRINT_SETTINGS.tandaTangan.rekap, ...(partial.tandaTangan?.rekap || {}) },
+      beritaAcara: mergeTtd(partial.tandaTangan?.beritaAcara, DEFAULT_PRINT_SETTINGS.tandaTangan.beritaAcara),
+      rekap: mergeTtd(partial.tandaTangan?.rekap, DEFAULT_PRINT_SETTINGS.tandaTangan.rekap),
     },
     footer: partial.footer ?? DEFAULT_PRINT_SETTINGS.footer,
   };

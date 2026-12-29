@@ -6,6 +6,19 @@ export type PaperSize = 'A4' | 'F4';
 export type Orientation = 'portrait' | 'landscape';
 export interface PrintOptions { paper?: PaperSize; orientation?: Orientation; }
 
+export interface RekapMeta {
+  catName?: string;
+  subName?: string;
+  start?: string;
+  end?: string;
+  scope?: string;
+  fields?: Array<{ key: string; label: string }>;
+  getValue?: (item: AnyItem, key: string) => string;
+  catNameFor?: (item: AnyItem) => string;
+  subNameFor?: (item: AnyItem) => string;
+  showCategory?: boolean;
+}
+
 function esc(v: any): string {
   return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
@@ -13,55 +26,122 @@ function val(v: any, dash = '-') { const s = v == null ? '' : String(v).trim(); 
 function nowId() { return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }); }
 function todayLong() { return new Date().toLocaleDateString('id-ID', { timeZone:'Asia/Jakarta', day:'numeric', month:'long', year:'numeric' }); }
 
+function fmtDateId(raw?: string) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00` : s);
+  if (Number.isNaN(d.getTime())) return s;
+  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+function formatPeriod(start?: string, end?: string) {
+  const a = fmtDateId(start);
+  const b = fmtDateId(end);
+  if (!a && !b) return 'Semua tanggal';
+  if (a && b) return a === b ? a : `${a} s.d. ${b}`;
+  if (a) return `Sejak ${a}`;
+  return `Sampai ${b}`;
+}
+
+function resolvePrintSettings(settingsOrResolver: any, item?: AnyItem): PrintSettings {
+  const raw = typeof settingsOrResolver === 'function' ? settingsOrResolver(item) : settingsOrResolver;
+  return mergePrintSettings(raw ?? DEFAULT_PRINT_SETTINGS);
+}
+
+function fallbackValue(it: AnyItem, key: string): string {
+  if (!it || !key) return '';
+  const dv = it.dynamicValues || it.parsed?.dynamic || it.dynamic || {};
+  const candidates = [dv, it.fields, it.parsed, it];
+  for (const obj of candidates) {
+    if (!obj || typeof obj !== 'object') continue;
+    const direct = obj[key];
+    if (direct !== undefined && direct !== null && String(direct).trim() !== '') {
+      if (Array.isArray(direct)) return direct.join(', ');
+      if (typeof direct === 'object') return JSON.stringify(direct);
+      return String(direct);
+    }
+  }
+  return '';
+}
+
 function buildPrintDocument(title: string, bodyHtml: string, opt: PrintOptions = {}) {
   const paper = opt.paper || 'A4';
   const orient = opt.orientation || 'portrait';
   const size = paper === 'F4' ? (orient === 'landscape' ? '330mm 215mm' : '215mm 330mm') : (orient === 'landscape' ? 'A4 landscape' : 'A4 portrait');
-  return `<!doctype html><html lang="id"><head><meta charset="utf-8"/><title>${esc(title)}</title>
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>${esc(title)}</title>
   <style>
-    @page { size: ${size}; margin: 14mm 14mm 16mm; }
-    *{box-sizing:border-box} body{font-family:"Times New Roman",Georgia,serif;color:#111;font-size:11pt;line-height:1.5;margin:0;padding:0 2mm}
-    .kop{display:flex;gap:14px;align-items:center;border-bottom:3px double #111;padding-bottom:10px;margin-bottom:14px}
-    .kop .logo{width:58px;height:58px;object-fit:contain}
-    .kop .logo-slot{width:58px;height:58px;flex:0 0 58px}
-    .kop .tx{flex:1;text-align:center}
-    .kop h1{margin:0;font-size:14pt;letter-spacing:.4px;font-weight:700}
-    .kop h2{margin:1px 0 0;font-size:12.5pt;font-weight:700}
-    .kop .sub{margin:2px 0 0;font-size:10pt;font-style:italic}
-    .kop .contact{margin:2px 0 0;font-size:9pt;color:#333}
-    .title{text-align:center;margin:14px 0 10px}
-    .title h3{margin:0;font-size:13pt;text-decoration:underline;text-transform:uppercase;letter-spacing:.3px}
-    .title p{margin:4px 0 0;font-size:10.5pt}
-    table.meta{width:100%;border-collapse:collapse;margin:8px 0 12px;font-size:10.5pt}
-    table.meta td{padding:3px 4px;vertical-align:top}
-    table.meta td.k{width:175px;color:#222}
-    table.meta td.s{width:10px}
-    table.grid{width:100%;border-collapse:collapse;font-size:9.5pt;margin-top:6px}
-    table.grid th,table.grid td{border:1px solid #333;padding:5px 6px;vertical-align:top}
-    table.grid th{background:#f1f5f9;font-weight:700;text-align:left}
-    .muted{color:#444;font-size:9.5pt}
-    .sign{display:flex;justify-content:space-between;gap:24px;margin-top:28px;page-break-inside:avoid}
-    .sign .box{width:46%;text-align:center}
-    .sign .gap{height:68px}
-    .footer{margin-top:14px;font-size:8.5pt;color:#555;border-top:1px solid #ccc;padding-top:6px;display:flex;justify-content:space-between;gap:8px}
-  </style></head><body>${bodyHtml}</body></html>`;
+    @page { size: ${size}; margin: 12mm 13mm 14mm; }
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;background:#fff}
+    body{font-family:"Times New Roman",Georgia,serif;color:#111827;font-size:10.5pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .doc{width:100%;max-width:100%}
+    .kop{display:flex;gap:14px;align-items:center;border-bottom:3px double #111827;padding-bottom:10px;margin-bottom:14px}
+    .kop .logo{width:62px;height:62px;object-fit:contain;flex:0 0 62px}
+    .kop .logo-slot{width:62px;height:62px;flex:0 0 62px}
+    .kop .tx{flex:1;min-width:0;text-align:center}
+    .kop h1{margin:0;font-size:14pt;line-height:1.2;letter-spacing:.35px;font-weight:700;color:#0f172a}
+    .kop h2{margin:1px 0 0;font-size:12.2pt;line-height:1.2;font-weight:700;color:#0f172a}
+    .kop .sub{margin:3px 0 0;font-size:9.5pt;font-style:italic;color:#374151}
+    .kop .contact{margin:3px 0 0;font-size:8.6pt;color:#374151;line-height:1.35}
+    .doc-title{text-align:center;margin:13px 0 12px}
+    .doc-title h3{margin:0;font-size:13pt;line-height:1.25;text-decoration:underline;text-transform:uppercase;letter-spacing:.45px;color:#0f172a}
+    .doc-title p{margin:4px 0 0;font-size:10pt;color:#374151}
+    .para{text-align:justify;margin:0 0 10px;font-size:10.2pt;line-height:1.55}
+    .para.indent{text-indent:10mm}
+    table.meta{width:100%;border-collapse:collapse;margin:8px 0 13px;font-size:10pt}
+    table.meta td{padding:3px 4px;vertical-align:top;line-height:1.45}
+    table.meta td.k{width:165px;font-weight:600;color:#374151}
+    table.meta td.s{width:10px;color:#6b7280}
+    .meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin:8px 0 13px}
+    .meta-item{display:flex;flex-direction:column;gap:1px;border:1px solid #cbd5e1;border-radius:4px;padding:5px 8px;background:#f8fafc;min-width:0}
+    .meta-item .mk{font-size:7.2pt;font-weight:700;letter-spacing:.35px;text-transform:uppercase;color:#64748b}
+    .meta-item .mv{font-size:9.6pt;font-weight:600;color:#111827;word-break:break-word}
+    .table-wrap{width:100%;margin-top:6px}
+    table.grid{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.4pt;line-height:1.35}
+    table.grid thead{display:table-header-group}
+    table.grid tr{break-inside:avoid;page-break-inside:avoid}
+    table.grid th,table.grid td{border:1px solid #64748b;padding:4px 5px;vertical-align:top;word-break:break-word;overflow-wrap:anywhere}
+    table.grid th{background:#e2e8f0;font-weight:700;text-align:left;text-transform:uppercase;letter-spacing:.2px;font-size:7.4pt;color:#0f172a}
+    table.grid th.c,table.grid td.c{text-align:center}
+    table.grid tbody tr:nth-child(even) td{background:#f8fafc}
+    table.grid td .muted{display:block;margin-top:1px;font-size:7.2pt;color:#64748b;line-height:1.25}
+    .status{display:inline-block;border:1px solid #94a3b8;border-radius:3px;padding:1px 4px;font-size:7.1pt;font-weight:700;letter-spacing:.15px;background:#fff;color:#334155;white-space:nowrap}
+    .dash{color:#94a3b8}
+    .check{font-weight:700;color:#0f172a}
+    .muted{color:#475569;font-size:9pt}
+    .sign{display:flex;justify-content:space-between;align-items:flex-start;gap:28px;margin-top:28px;width:100%;break-inside:avoid;page-break-inside:avoid}
+    .sign.only-right{justify-content:flex-end}
+    .sign .box{width:46%;min-width:0;text-align:center;font-size:10pt;line-height:1.4}
+    .sign.only-right .box{width:46%}
+    .sign .role{min-height:15px;color:#111827}
+    .sign .space{height:64px}
+    .sign .name{font-weight:700;text-decoration:underline;word-break:break-word}
+    .sign .nip{margin-top:2px;font-size:9pt;color:#111827}
+    .sign .city-date{margin-bottom:2px;color:#111827}
+    .footer{margin-top:18px;padding-top:6px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;font-size:8pt;color:#475569;line-height:1.35;break-inside:avoid;page-break-inside:avoid}
+    .footer .r{white-space:nowrap}
+    @media print {
+      .kop,.doc-title,table.meta,.meta-grid,.footer,.sign{break-inside:avoid;page-break-inside:avoid}
+    }
+    @media (max-width: 520px) {
+      .meta-grid{grid-template-columns:1fr}
+    }
+  </style></head><body><div class="doc">${bodyHtml}</div></body></html>`;
 }
 
 function logoSrc(ps: PrintSettings, side: 'left'|'right') {
-  const anyPs: any = ps.kop as any;
-  let raw = side === 'left' ? (anyPs.logoLeftUrl || '') : (anyPs.logoRightUrl || '');
-  if (!raw && ps.kop.showLogo && side === 'left') raw = 'logo1';
+  let raw = side === 'left' ? (ps.kop.logoLeftUrl || '') : (ps.kop.logoRightUrl || '');
+  // Fallback bawaan: logo Satpol PP bila logo kiri kosong dan opsi logo bawaan aktif.
+  if (!raw && ps.kop.showLogo && side === 'left') raw = 'builtin:satpol';
   const url = resolveKopLogoSrc(raw);
   if (!url) return '';
-  if (url.startsWith('/') && typeof window !== 'undefined') {
-    return `${window.location.origin}${url}`;
-  }
+  if (url.startsWith('/') && typeof window !== 'undefined') return `${window.location.origin}${url}`;
   return url;
 }
 
 function renderKop(ps: PrintSettings) {
   const contact = [ps.kop.alamat, ps.kop.telepon ? `Telp. ${ps.kop.telepon}` : '', ps.kop.email, ps.kop.website].filter(Boolean).join(' · ');
-  const L = logoSrc(ps,'left'); const R = logoSrc(ps,'right');
+  const L = logoSrc(ps, 'left');
+  const R = logoSrc(ps, 'right');
   return `<div class="kop">
     ${L ? `<img class="logo" src="${esc(L)}" alt="" onerror="this.style.display='none'"/>` : `<span class="logo-slot"></span>`}
     <div class="tx">
@@ -74,21 +154,47 @@ function renderKop(ps: PrintSettings) {
   </div>`;
 }
 
-function renderSign(block: { kiriJabatan?: string; kiriNama?: string; kananKota?: string; kananJabatan?: string; kananNama?: string }, leftNameOverride?: string, leftDateRight?: string) {
+function renderNip(nip?: string) {
+  const v = String(nip || '').trim();
+  return v ? `<div class="nip">NIP. ${esc(v)}</div>` : '';
+}
+
+function renderSign(
+  block: PrintSettings['tandaTangan']['beritaAcara'],
+  leftNameOverride?: string,
+  rightDateOverride?: string,
+) {
+  const layout = block.layout === 'kanan' ? 'kanan' : 'kanan-kiri';
+  const showLeft = layout === 'kanan-kiri';
   const leftName = leftNameOverride || block.kiriNama || '(............................)';
-  const rightCityDate = leftDateRight ? `${esc(block.kananKota)}, ${esc(leftDateRight)}` : `${esc(block.kananKota)}, ${esc(todayLong())}`;
-  return `<div class="sign">
-    <div class="box">${block.kiriJabatan ? `<div>${esc(block.kiriJabatan)}</div>` : '<div>&nbsp;</div>'}<div class="gap"></div><div><b><u>${esc(leftName)}</u></b></div></div>
-    <div class="box"><div>${rightCityDate}</div>${block.kananJabatan ? `<div>${esc(block.kananJabatan)},</div>` : ''}<div class="gap"></div><div><b><u>${esc(block.kananNama || '(............................)')}</u></b></div></div>
-  </div>`;
+  const city = String(block.kananKota || '').trim().replace(/[\s,]+$/, '');
+  const dateText = String(rightDateOverride || todayLong()).trim();
+  const cityDate = [city, dateText].filter(Boolean).join(', ');
+
+  const left = showLeft ? `<div class="box">
+      <div class="role">${block.kiriJabatan ? esc(block.kiriJabatan) : '&nbsp;'}</div>
+      <div class="space"></div>
+      <div class="name">${esc(leftName)}</div>
+      ${renderNip(block.kiriNip)}
+    </div>` : '';
+
+  const right = `<div class="box">
+      <div class="city-date">${esc(cityDate)}</div>
+      <div class="role">${block.kananJabatan ? esc(block.kananJabatan) : '&nbsp;'}</div>
+      <div class="space"></div>
+      <div class="name">${esc(block.kananNama || '(............................)')}</div>
+      ${renderNip(block.kananNip)}
+    </div>`;
+
+  return `<div class="sign ${showLeft ? '' : 'only-right'}">${left}${right}</div>`;
 }
 
 function renderFooter(ps: PrintSettings) {
-  return `<div class="footer"><span>${esc(ps.footer || 'SADEWA Admin')}</span><span>Dicetak: ${esc(nowId())} WIB</span></div>`;
+  return `<div class="footer"><span>${esc(ps.footer || 'SADEWA Admin')}</span><span class="r">Dicetak: ${esc(nowId())} WIB</span></div>`;
 }
 
 export function buildBeritaAcara(it: AnyItem, meta: { catName?: string; subName?: string }, settings?: any, opt: PrintOptions = {}) {
-  const ps = mergePrintSettings(settings ?? DEFAULT_PRINT_SETTINGS);
+  const ps = resolvePrintSettings(settings, it);
   const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
   const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
   const photos = Array.isArray(it.photos) ? it.photos : [];
@@ -111,50 +217,89 @@ export function buildBeritaAcara(it: AnyItem, meta: { catName?: string; subName?
   if (it.rawText) rows.push(['Isi Laporan (mentah)', String(it.rawText).slice(0, 4000)]);
 
   const body = `${renderKop(ps)}
-    <div class="title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
-    <p style="text-align:justify">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
+    <div class="doc-title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
+    <p class="para indent">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
     <table class="meta">${rows.map(([k,v])=>`<tr><td class="k">${esc(k)}</td><td class="s">:</td><td>${esc(val(v)).replace(/\n/g,'<br/>')}</td></tr>`).join('')}</table>
-    <p style="text-align:justify">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
+    <p class="para">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
     ${renderSign(ps.tandaTangan.beritaAcara, val(it.pelapor, ps.tandaTangan.beritaAcara.kiriNama || '(............................)'), waktu || todayLong())}
     ${renderFooter(ps)}`;
   const title = `Berita Acara - ${val(it.reportId,'Laporan')}`;
   return { title, html: buildPrintDocument(title, body, { orientation: 'portrait', ...opt }), orientation: (opt.orientation || 'portrait') as Orientation };
 }
 
+export function buildRekap(items: AnyItem[], meta: RekapMeta, settings?: any, opt: PrintOptions = {}) {
+  const ps = resolvePrintSettings(settings);
+  const period = formatPeriod(meta.start, meta.end);
+  const showCategory = meta.showCategory !== false;
+  const fields = (meta.fields && meta.fields.length
+    ? meta.fields
+    : [
+        { key: 'lokasi', label: 'Lokasi' },
+        { key: 'pelapor', label: 'Pelapor / Petugas' },
+      ])
+    .filter((f) => f && f.key && !['reportid', 'waktusubmit', 'status', 'jumlahfoto'].includes(String(f.key).toLowerCase()));
 
-export function buildRekap(items: AnyItem[], meta: { catName?: string; subName?: string; start?: string; end?: string; scope?: string }, settings?: any, opt: PrintOptions = {}) {
-  const ps = mergePrintSettings(settings ?? DEFAULT_PRINT_SETTINGS);
-  const period = meta.start || meta.end ? `${meta.start || '…'} s.d. ${meta.end || '…'}` : 'Semua tanggal';
+  const columns: Array<{ key: string; fieldKey?: string; label: string; weight: number; align?: 'center' }> = [
+    { key: 'no', label: 'No', weight: 4, align: 'center' },
+    { key: 'id', label: 'ID Laporan', weight: 14 },
+    { key: 'waktu', label: 'Waktu Submit', weight: 11 },
+    ...(showCategory ? [{ key: 'cat', label: 'Kategori / Subkategori', weight: 14 }] : []),
+    ...fields.map((f) => ({ key: `f:${f.key}`, fieldKey: f.key, label: f.label || f.key, weight: 11 })),
+    { key: 'foto', label: 'Foto', weight: 5, align: 'center' },
+    { key: 'gps', label: 'GPS', weight: 5, align: 'center' },
+    { key: 'status', label: 'Status', weight: 9 },
+  ];
+  const totalWeight = columns.reduce((n, c) => n + c.weight, 0) || 1;
+
   const rows = items.map((it, i) => {
     const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
     const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+    const photoCount = Number(it.jumlahFoto ?? (Array.isArray(it.photos) ? it.photos.length : 0)) || 0;
     const waktu = val(it.waktuSubmit || it.tanggal);
-    return `<tr>
-      <td style="text-align:center">${i+1}</td>
-      <td>${esc(val(it.reportId))}<div class="muted">${esc(val(meta.catName || it.categoryId))} / ${esc(val(meta.subName || it.subcategoryId))}</div></td>
-      <td>${esc(waktu)}</td>
-      <td>${esc(val(it.lokasi))}</td>
-      <td>${esc(val(it.pelapor))}</td>
-      <td style="text-align:center">${esc(val(it.jumlahFoto ?? 0))}${hasGps ? ' · GPS' : ''}</td>
-      <td>${esc(val(it.status || 'TERSIMPAN'))}</td>
-    </tr>`;
+    const cells = columns.map((col) => {
+      const align = col.align === 'center' ? ' class="c"' : '';
+      if (col.key === 'no') return `<td${align}>${i + 1}</td>`;
+      if (col.key === 'id') return `<td><strong>${esc(val(it.reportId))}</strong></td>`;
+      if (col.key === 'waktu') return `<td>${esc(waktu)}</td>`;
+      if (col.key === 'cat') {
+        const cName = meta.catNameFor ? meta.catNameFor(it) : val(it.categoryId);
+        const sName = meta.subNameFor ? meta.subNameFor(it) : val(it.subcategoryId);
+        return `<td>${esc(val(cName))}<span class="muted">${esc(val(sName))}</span></td>`;
+      }
+      if (col.key === 'foto') return `<td${align}>${photoCount > 0 ? photoCount : '<span class="dash">—</span>'}</td>`;
+      if (col.key === 'gps') return `<td${align}>${hasGps ? '<span class="check">✓</span>' : '<span class="dash">—</span>'}</td>`;
+      if (col.key === 'status') return `<td><span class="status">${esc(val(it.status || 'TERSIMPAN'))}</span></td>`;
+      if (col.fieldKey) {
+        const raw = meta.getValue ? meta.getValue(it, col.fieldKey) : fallbackValue(it, col.fieldKey);
+        const text = String(raw ?? '').trim();
+        return `<td>${text ? esc(text).replace(/\n/g, '<br/>') : '<span class="dash">—</span>'}</td>`;
+      }
+      return '<td></td>';
+    }).join('');
+    return `<tr>${cells}</tr>`;
   }).join('');
+
+  const metaItems: Array<[string, string]> = [
+    ['Periode', period],
+    ['Kategori', val(meta.catName, 'Semua kategori')],
+    ['Subkategori', val(meta.subName, 'Semua subkategori')],
+    ['Jumlah Laporan', `${items.length} laporan`],
+  ];
+  if (meta.scope) metaItems.push(['Cakupan Akses', meta.scope]);
+
   const body = `${renderKop(ps)}
-    <div class="title"><h3>Rekapitulasi Laporan</h3><p>${esc(ps.kop.sub || 'SADEWA — Satpol PP Kabupaten Ponorogo')}</p></div>
-    <table class="meta">
-      <tr><td class="k">Periode</td><td class="s">:</td><td>${esc(period)}</td></tr>
-      <tr><td class="k">Kategori</td><td class="s">:</td><td>${esc(val(meta.catName,'Semua (scope)'))}</td></tr>
-      <tr><td class="k">Subkategori</td><td class="s">:</td><td>${esc(val(meta.subName,'Semua'))}</td></tr>
-      ${meta.scope ? `<tr><td class="k">Cakupan Akses</td><td class="s">:</td><td>${esc(meta.scope)}</td></tr>` : ''}
-      <tr><td class="k">Jumlah Laporan</td><td class="s">:</td><td><b>${items.length}</b> laporan</td></tr>
-    </table>
-    <table class="grid">
-      <thead><tr><th style="width:36px;text-align:center">No</th><th>ID / Kategori</th><th style="width:135px">Waktu</th><th>Lokasi</th><th style="width:125px">Pelapor</th><th style="width:76px;text-align:center">Foto/GPS</th><th style="width:92px">Status</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:#666;padding:14px">Tidak ada data.</td></tr>'}</tbody>
-    </table>
+    <div class="doc-title"><h3>Rekapitulasi Laporan</h3><p>${esc(ps.kop.sub || 'SADEWA — Satpol PP Kabupaten Ponorogo')}</p></div>
+    <div class="meta-grid">${metaItems.map(([k, v]) => `<div class="meta-item"><span class="mk">${esc(k)}</span><span class="mv">${esc(v)}</span></div>`).join('')}</div>
+    <div class="table-wrap">
+      <table class="grid">
+        <colgroup>${columns.map((c) => `<col style="width:${((c.weight / totalWeight) * 100).toFixed(2)}%"/>`).join('')}</colgroup>
+        <thead><tr>${columns.map((c) => `<th${c.align === 'center' ? ' class="c"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>
+        <tbody>${rows || `<tr><td colspan="${columns.length}" class="c" style="padding:14px;color:#64748b">Tidak ada data.</td></tr>`}</tbody>
+      </table>
+    </div>
     ${renderSign(ps.tandaTangan.rekap)}
     ${renderFooter(ps)}`;
-  const title = 'Rekap Laporan SADEWA';
+  const title = meta.catName ? `Rekap Laporan — ${meta.catName}` : 'Rekap Laporan SADEWA';
   return { title, html: buildPrintDocument(title, body, { orientation: 'landscape', ...opt }), orientation: (opt.orientation || 'landscape') as Orientation };
 }
 
@@ -166,10 +311,9 @@ export function printDocumentHtml(html: string) {
   setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 350);
 }
 
-
-export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) => { catName?: string; subName?: string }, settings?: any, opt: PrintOptions = {}) {
-  const ps = mergePrintSettings(settings ?? DEFAULT_PRINT_SETTINGS);
+export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) => { catName?: string; subName?: string }, settingsOrResolver?: any, opt: PrintOptions = {}) {
   const blocks = items.map((it, idx) => {
+    const ps = resolvePrintSettings(settingsOrResolver, it);
     const meta = metaFor(it) || {};
     const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
     const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
@@ -193,10 +337,10 @@ export function buildBeritaAcaraBulk(items: AnyItem[], metaFor: (it: AnyItem) =>
     if (it.rawText) rows.push(['Isi Laporan (mentah)', String(it.rawText).slice(0, 4000)]);
     const pageBreak = idx < items.length - 1 ? '<div style="page-break-after:always"></div>' : '';
     return `${renderKop(ps)}
-      <div class="title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
-      <p style="text-align:justify">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
+      <div class="doc-title"><h3>Berita Acara Laporan</h3><p>Nomor: ${esc(val(it.reportId))}</p></div>
+      <p class="para indent">Pada hari ini, berdasarkan laporan yang masuk dan tercatat pada sistem SADEWA, dengan ini dibuat Berita Acara dengan rincian sebagai berikut:</p>
       <table class="meta">${rows.map(([k,v])=>`<tr><td class="k">${esc(k)}</td><td class="s">:</td><td>${esc(val(v)).replace(/\n/g,'<br/>')}</td></tr>`).join('')}</table>
-      <p style="text-align:justify">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
+      <p class="para">Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.</p>
       ${renderSign(ps.tandaTangan.beritaAcara, val(it.pelapor, ps.tandaTangan.beritaAcara.kiriNama || '(............................)'), waktu || todayLong())}
       ${renderFooter(ps)}${pageBreak}`;
   }).join('\n');

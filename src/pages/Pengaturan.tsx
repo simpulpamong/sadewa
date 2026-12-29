@@ -1,27 +1,170 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { UserRound, KeyRound, Save, Shield, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download, Smartphone, Share, Link2, Loader2, XCircle, Pencil } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  UserRound, KeyRound, Save, Shield, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download,
+  Smartphone, Share, Link2, Loader2, XCircle, Pencil, FileSignature, PenLine, Building2, Maximize2, Info,
+} from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
-import { Modal, Switch, useDialog } from '@/components/ui';
+import { Dropdown, Modal, Switch, useDialog } from '@/components/ui';
 import { useInstallPrompt } from '@/lib/useInstallPrompt';
-import { DEFAULT_PRINT_SETTINGS, KOP_BUILTIN_LOGOS, mergePrintSettings, normalizeKopLogoValue, resolveKopLogoSrc, type PrintSettings } from '@/lib/printSettings';
+import {
+  DEFAULT_PRINT_SETTINGS, KOP_BUILTIN_LOGOS, mergePrintSettings, normalizeKopLogoValue,
+  resolveKopLogoSrc, type PrintSettings, type TTDSettings, type TtdLayout,
+} from '@/lib/printSettings';
+import { buildBeritaAcara, buildRekap, type PrintOptions } from '@/lib/cetak';
+import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
+import type { ReportCategory } from '@/types';
 import { cn } from '@/lib/cn';
 
 type Tab = 'profil' | 'cetak';
+type PreviewKind = 'beritaAcara' | 'rekap';
+
+const PREVIEW_ITEMS = [
+  {
+    id: 'preview-1',
+    reportId: 'SR-2026-0001',
+    waktuSubmit: '15 Desember 2026, 09.15 WIB',
+    tanggal: '15 Desember 2026',
+    lokasi: 'Jl. Aloon-Aloon Utara No. 1, Ponorogo',
+    pelapor: 'Budi Santoso',
+    status: 'TERSIMPAN',
+    jumlahFoto: 4,
+    lat: -7.8651,
+    lng: 111.4621,
+    categoryName: 'Damkar',
+    subName: 'Kebakaran',
+    dynamicValues: {
+      tanggal: '15 Desember 2026',
+      lokasi: 'Jl. Aloon-Aloon Utara No. 1, Ponorogo',
+      pelapor: 'Budi Santoso',
+      kronologi: 'Laporan kejadian untuk contoh pratinjau dokumen.',
+      tindakan: 'Petugas melakukan pengecekan dan penanganan di lokasi.',
+    },
+  },
+  {
+    id: 'preview-2',
+    reportId: 'SR-2026-0002',
+    waktuSubmit: '16 Desember 2026, 13.40 WIB',
+    tanggal: '16 Desember 2026',
+    lokasi: 'Kelurahan Keniten, Ponorogo',
+    pelapor: 'Siti Aminah',
+    status: 'TERSIMPAN',
+    jumlahFoto: 2,
+    lat: -7.8712,
+    lng: 111.4688,
+    categoryName: 'Damkar',
+    subName: 'Non-Kebakaran',
+    dynamicValues: {
+      tanggal: '16 Desember 2026',
+      lokasi: 'Kelurahan Keniten, Ponorogo',
+      pelapor: 'Siti Aminah',
+      kronologi: 'Laporan kejadian untuk contoh pratinjau dokumen.',
+      tindakan: 'Petugas melakukan pengecekan dan penanganan di lokasi.',
+    },
+  },
+];
+
+function buildPreviewDoc(
+  kind: PreviewKind,
+  settings: PrintSettings,
+  scope: { categoryName?: string },
+  opt?: PrintOptions,
+): PrintDoc {
+  if (kind === 'beritaAcara') {
+    return buildBeritaAcara(PREVIEW_ITEMS[0], {
+      catName: scope.categoryName || 'Kategori Laporan',
+      subName: 'Contoh Subkategori',
+    }, settings, { paper: 'A4', orientation: 'portrait', ...(opt || {}) });
+  }
+  return buildRekap(PREVIEW_ITEMS, {
+    catName: scope.categoryName || 'Semua kategori',
+    subName: 'Semua subkategori',
+    start: '2026-12-01',
+    end: '2026-12-29',
+    scope: scope.categoryName ? `Kategori ${scope.categoryName}` : 'Global — seluruh kategori',
+    showCategory: !scope.categoryName,
+    fields: [
+      { key: 'tanggal', label: 'Tanggal' },
+      { key: 'lokasi', label: 'Lokasi' },
+      { key: 'pelapor', label: 'Pelapor / Petugas' },
+    ],
+    getValue: (it: any, key: string) => String(it?.dynamicValues?.[key] ?? it?.[key] ?? ''),
+    catNameFor: (it: any) => String(it?.categoryName || scope.categoryName || 'Kategori Laporan'),
+    subNameFor: (it: any) => String(it?.subName || 'Subkategori Laporan'),
+  }, settings, { paper: 'A4', orientation: 'landscape', ...(opt || {}) });
+}
 
 function Card({ children, className='' }: { children: React.ReactNode; className?: string }) {
   return <div className={cn('rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm', className)}>{children}</div>;
 }
 function CardHead({ title, desc }: { title: string; desc?: string }) {
-  return <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 ws-hd rounded-t-[15px]"><div className="font-bold text-slate-800 dark:text-slate-100">{title}</div>{desc && <div className="text-xs text-slate-500 mt-0.5">{desc}</div>}</div>;
+  return <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 ws-hd rounded-t-[15px]"><div className="font-bold text-slate-800 dark:text-slate-100">{title}</div>{desc && <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">{desc}</div>}</div>;
 }
 function Notice({ ok, text }: { ok: boolean; text: string }) {
   if (!text) return null;
   return <div className={cn('rounded-xl border px-4 py-3 text-sm flex items-start gap-2', ok ? 'border-emerald-200 dark:border-emerald-900/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-rose-200 dark:border-rose-900/40 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300')}>{ok?<CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0"/>:<AlertCircle className="w-4 h-4 mt-0.5 shrink-0"/>}<span>{text}</span></div>;
 }
+function InfoNote({ children }: { children: React.ReactNode }) {
+  return <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/40 bg-blue-50/70 dark:bg-blue-500/10 px-3.5 py-3 text-xs leading-relaxed text-blue-800 dark:text-blue-200 flex items-start gap-2"><Info className="w-4 h-4 mt-0.5 shrink-0 opacity-70" /><span>{children}</span></div>;
+}
 function Inp({ label, ...rest }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
-  return <label className="block"><span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{label}</span><input {...rest} className={cn('mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3.5 py-2.5 text-sm text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none transition disabled:opacity-60', rest.className)} /></label>;
+  return <label className="block min-w-0"><span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{label}</span><input {...rest} className={cn('mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3.5 py-2.5 text-sm text-slate-800 dark:text-slate-100 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none transition disabled:opacity-60', rest.className)} /></label>;
+}
+
+function SignSettingsCard({ title, desc, value, onChange }: {
+  title: string;
+  desc: string;
+  value: TTDSettings;
+  onChange: <K extends keyof TTDSettings>(key: K, val: TTDSettings[K]) => void;
+}) {
+  const both = value.layout === 'kanan-kiri';
+  const layouts: Array<{ value: TtdLayout; label: string }> = [
+    { value: 'kanan', label: 'Kanan saja' },
+    { value: 'kanan-kiri', label: 'Kanan & Kiri' },
+  ];
+  return (
+    <Card>
+      <CardHead title={title} desc={desc} />
+      <div className="p-4 sm:p-5 space-y-4">
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Susunan Blok Tanda Tangan</div>
+          <div className="mt-1.5 inline-flex w-full sm:w-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-1 gap-1">
+            {layouts.map((opt) => (
+              <button key={opt.value} type="button" onClick={() => onChange('layout', opt.value)}
+                className={cn(
+                  'flex-1 sm:flex-none rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                  value.layout === opt.value
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800',
+                )}>
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">Pilih “Kanan saja” bila hanya satu penandatangan, atau “Kanan & Kiri” bila ada dua pihak.</p>
+        </div>
+
+        <div className={cn('grid gap-4', both && 'sm:grid-cols-2')}>
+          {both && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/20 p-3.5 sm:p-4 space-y-3 min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"><PenLine className="w-3.5 h-3.5" />Blok Kiri</div>
+              <Inp label="Jabatan / Label" value={value.kiriJabatan} onChange={e => onChange('kiriJabatan', e.target.value)} placeholder="Contoh: Yang Melaporkan," />
+              <Inp label="Nama" value={value.kiriNama} onChange={e => onChange('kiriNama', e.target.value)} placeholder="Nama penandatangan (opsional)" />
+              <Inp label="NIP" value={value.kiriNip} onChange={e => onChange('kiriNip', e.target.value)} placeholder="Nomor Induk Pegawai (opsional)" />
+            </div>
+          )}
+          <div className={cn('rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/20 p-3.5 sm:p-4 space-y-3 min-w-0', !both && 'sm:max-w-md')}>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500"><PenLine className="w-3.5 h-3.5" />Blok Kanan</div>
+            <Inp label="Kota" value={value.kananKota} onChange={e => onChange('kananKota', e.target.value)} placeholder="Contoh: Ponorogo," />
+            <Inp label="Jabatan" value={value.kananJabatan} onChange={e => onChange('kananJabatan', e.target.value)} placeholder="Contoh: Kepala Dinas..." />
+            <Inp label="Nama" value={value.kananNama} onChange={e => onChange('kananNama', e.target.value)} placeholder="Nama pejabat/petugas (opsional)" />
+            <Inp label="NIP" value={value.kananNip} onChange={e => onChange('kananNip', e.target.value)} placeholder="Nomor Induk Pegawai (opsional)" />
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 export default function Pengaturan() {
@@ -57,25 +200,67 @@ export default function Pengaturan() {
   const [printLoading, setPrintLoading] = useState(true);
   const [printLoadError, setPrintLoadError] = useState('');
   const [printRetry, setPrintRetry] = useState(0);
+  const [printCats, setPrintCats] = useState<ReportCategory[]>([]);
+  const [printCatsLoading, setPrintCatsLoading] = useState(true);
+  const [printScope, setPrintScope] = useState('');
+  const [printInherited, setPrintInherited] = useState(false);
+  const [previewKind, setPreviewKind] = useState<PreviewKind>('beritaAcara');
+  const [previewFull, setPreviewFull] = useState(false);
 
   useEffect(()=>{ setDisplayName((user as any)?.displayName || user?.username || ''); }, [user]);
+
   useEffect(() => {
     let active = true;
+    setPrintCatsLoading(true);
+    (async () => {
+      try {
+        const r = await api<{ success: true; categories: ReportCategory[] }>('/api/admin/categories', { headers: authHeaders(token) });
+        if (!active) return;
+        const list = r.categories || [];
+        setPrintCats(list);
+        if (!isSuper) {
+          setPrintScope(prev => (prev && list.some(c => c.id === prev)) ? prev : (list[0]?.id || ''));
+        }
+      } catch {
+        if (active) setPrintCats([]);
+      } finally {
+        if (active) setPrintCatsLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [token, isSuper]);
+
+  useEffect(() => {
+    let active = true;
+    if (!isSuper && printCatsLoading) return;
+    if (!isSuper && !printScope) {
+      setPrintLoading(false);
+      setPrintInherited(false);
+      setPs(mergePrintSettings(DEFAULT_PRINT_SETTINGS));
+      return;
+    }
     setPrintLoading(true);
     setPrintLoadError('');
     (async()=>{
       try {
-        const r = await api<any>('/api/admin/print-settings', { headers: authHeaders(token), fresh: true });
+        const qs = printScope ? `?categoryId=${encodeURIComponent(printScope)}` : '';
+        const r = await api<any>(`/api/admin/print-settings${qs}`, { headers: authHeaders(token), fresh: true });
         if (!r?.settings) throw new Error('Data pengaturan cetak tidak ditemukan.');
-        if (active) setPs(mergePrintSettings(r.settings));
+        if (active) {
+          setPs(mergePrintSettings(r.settings));
+          setPrintInherited(Boolean(r.inherited));
+        }
       } catch (e: any) {
-        if (active) setPrintLoadError(e.message || 'Gagal memuat pengaturan cetak dari Firestore.');
+        if (active) {
+          setPrintLoadError(e.message || 'Gagal memuat pengaturan cetak dari Firestore.');
+          setPrintInherited(false);
+        }
       } finally {
         if (active) setPrintLoading(false);
       }
     })();
     return () => { active = false; };
-  }, [token, printRetry]);
+  }, [token, printRetry, printScope, isSuper, printCatsLoading]);
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setMsg(null);
@@ -111,23 +296,28 @@ export default function Pengaturan() {
     setPs(p => ({ ...p, kop: { ...p.kop, [side === 'left' ? 'logoLeftUrl' : 'logoRightUrl']: value } }));
   };
 
+  const canEditScope = printScope ? (isSuper || Boolean(user?.categoryScopes?.includes(printScope))) : isSuper;
+  const selectedScopeName = printScope ? (printCats.find(c => c.id === printScope)?.name || 'Kategori') : 'Global';
+
   const savePrint = async (e: React.FormEvent) => {
     e.preventDefault(); setCmsg(null);
-    if (!isSuper) { setCmsg({ok:false,text:'Hanya superadmin yang dapat menyimpan kop surat. Peran Anda saat ini bukan superadmin.'}); return; }
+    if (!canEditScope) {
+      setCmsg({ ok:false, text: printScope ? 'Akun Anda tidak memiliki akses untuk mengubah pengaturan kategori ini.' : 'Pengaturan global hanya dapat diubah oleh superadmin.' });
+      return;
+    }
     if (printLoading) { setCmsg({ok:false,text:'Tunggu hingga pengaturan selesai dimuat.'}); return; }
     if (printLoadError) { setCmsg({ok:false,text:'Pengaturan belum berhasil dimuat dari server. Tekan "Muat ulang pengaturan", lalu simpan lagi.'}); return; }
     setCbusy(true);
     try {
-      // snapshot ps sekarang agar nilai logo yang dipilih tidak hilang karena async batching
       const snapshot = mergePrintSettings(ps);
-      const r = await api<any>('/api/admin/print-settings', { method:'PUT', headers: authHeaders(token), body: JSON.stringify(snapshot) });
-      // verifikasi: pakai data dari server; jika gagal, pakai snapshot lokal (sudah benar)
-      let final: PrintSettings = snapshot;
+      const qs = printScope ? `?categoryId=${encodeURIComponent(printScope)}` : '';
+      const r = await api<any>(`/api/admin/print-settings${qs}`, { method:'PUT', headers: authHeaders(token), body: JSON.stringify(snapshot) });
+      let final: PrintSettings = mergePrintSettings(r?.settings || snapshot);
+      let inherited = false;
       try {
-        const verified = await api<any>('/api/admin/print-settings', { headers: authHeaders(token), fresh: true });
+        const verified = await api<any>(`/api/admin/print-settings${qs}`, { headers: authHeaders(token), fresh: true });
         if (verified?.settings) {
           const fromServer = mergePrintSettings(verified.settings);
-          // pertahankan pilihan logo lokal jika server mengembalikan kosong (defensive)
           final = {
             ...fromServer,
             kop: {
@@ -136,8 +326,8 @@ export default function Pengaturan() {
               logoRightUrl: fromServer.kop.logoRightUrl || snapshot.kop.logoRightUrl,
             },
           };
+          inherited = Boolean(verified.inherited);
         } else if (r?.settings) {
-          final = mergePrintSettings(r.settings);
           final = {
             ...final,
             kop: {
@@ -147,28 +337,48 @@ export default function Pengaturan() {
             },
           };
         }
-      } catch { /* verified gagal — tetap pakai snapshot */ }
+      } catch { /* verifikasi opsional — tetap pakai data respons/snapshot */ }
       setPs(final);
-      setCmsg({ok:true,text:'Kop surat berhasil disimpan ke Firestore. Pengaturan dipakai saat cetak Rekap dan Berita Acara.'});
-      dialog.toast('Kop surat berhasil disimpan.', 'success');
+      setPrintInherited(inherited);
+      const text = printScope
+        ? `Pengaturan kop & surat kategori ${selectedScopeName} berhasil disimpan.`
+        : 'Pengaturan kop & surat global berhasil disimpan.';
+      setCmsg({ok:true,text: text + ' Pengaturan dipakai saat cetak Rekap dan Berita Acara.'});
+      dialog.toast(text, 'success');
     } catch(e:any){
-      const msg = e?.status === 403 ? 'Gagal menyimpan: akses ditolak (butuh akun superadmin aktif).' : (e?.message || 'Gagal menyimpan kop surat. Pastikan API admin aktif dan Firestore dapat diakses.');
+      const msg = e?.status === 403 ? 'Gagal menyimpan: akses ditolak untuk cakupan pengaturan ini.' : (e?.message || 'Gagal menyimpan pengaturan cetak. Pastikan API admin aktif dan Firestore dapat diakses.');
       setCmsg({ok:false,text: msg});
     }
     finally { setCbusy(false); }
   };
 
   const setKop = (k: keyof PrintSettings['kop'], v: any) => setPs(p => ({ ...p, kop: { ...p.kop, [k]: v } }));
-  const setSign = (kind: 'beritaAcara'|'rekap', k: keyof PrintSettings['tandaTangan']['beritaAcara'], v: string) => setPs(p => ({ ...p, tandaTangan: { ...p.tandaTangan, [kind]: { ...p.tandaTangan[kind], [k]: v } } }));
+  const setSign = <K extends keyof TTDSettings>(kind: 'beritaAcara'|'rekap', k: K, v: TTDSettings[K]) => setPs(p => {
+    const nextSign = { ...p.tandaTangan[kind], [k]: v } as TTDSettings;
+    return { ...p, tandaTangan: { ...p.tandaTangan, [kind]: nextSign } };
+  });
 
+  const scopeOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [];
+    if (isSuper) opts.push({ value: '', label: 'Global — Rekap gabungan semua kategori' });
+    for (const c of printCats) opts.push({ value: c.id, label: c.name });
+    return opts;
+  }, [isSuper, printCats]);
 
+  const previewScope = useMemo(() => {
+    const cat = printCats.find(c => c.id === printScope);
+    return { categoryName: cat?.name };
+  }, [printCats, printScope]);
+
+  const previewDoc = useMemo(() => buildPreviewDoc(previewKind, ps, previewScope), [previewKind, ps, previewScope]);
 
   const tabs: {id:Tab; label:string; icon:any}[] = [
     { id:'profil', label:'Profil & Akun', icon: UserRound },
-    { id:'cetak', label:'Format Cetak / Kop', icon: Printer },
+    { id:'cetak', label:'Format Cetak & Surat', icon: Printer },
   ];
 
   const roleLabel = isSuper ? 'Superadmin' : `Admin${(user?.categoryScopes || []).length ? ` · ${(user?.categoryScopes || []).length} kategori` : ''}`;
+  const fieldsetDisabled = printLoading || !!printLoadError || cbusy || !canEditScope;
 
   return (
     <div className="space-y-5">
@@ -262,58 +472,135 @@ export default function Pengaturan() {
       {tab === 'cetak' && (
         <form onSubmit={savePrint} className="space-y-5">
           {cmsg && <Notice ok={cmsg.ok} text={cmsg.text} />}
-          {!isSuper && <Notice ok={false} text="Kop surat hanya bisa disimpan oleh akun Superadmin. Anda bisa melihat pengaturan, tetapi perubahan tidak akan tersimpan. Minta Superadmin untuk menyimpan, atau gunakan akun Superadmin." />}
-          {printLoading && <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin"/>Memuat pengaturan kop surat dari server…</div>}
-          {printLoadError && <div className="space-y-2"><Notice ok={false} text={`Gagal memuat pengaturan kop surat dari server: ${printLoadError}. Periksa koneksi/API dan coba muat ulang.`} /><button type="button" onClick={()=>{ setPrintLoadError(''); setPrintRetry(n=>n+1); }} className="text-sm font-semibold text-blue-600 hover:text-blue-500">Muat ulang pengaturan</button></div>}
-          <fieldset disabled={printLoading || !!printLoadError || cbusy} className={cn('min-w-0 space-y-5 border-0 p-0 m-0', !isSuper && 'opacity-95')}>
+          {printLoading && <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin"/>Memuat pengaturan kop & surat dari server…</div>}
+          {printLoadError && <div className="space-y-2"><Notice ok={false} text={`Gagal memuat pengaturan kop & surat dari server: ${printLoadError}. Periksa koneksi/API dan coba muat ulang.`} /><button type="button" onClick={()=>{ setPrintLoadError(''); setPrintRetry(n=>n+1); }} className="text-sm font-semibold text-blue-600 hover:text-blue-500">Muat ulang pengaturan</button></div>}
+
           <Card>
-            <CardHead title="Kop Surat / Laporan" />
-            <div className="p-5 grid sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2 grid sm:grid-cols-2 gap-4">
-                <KopLogo side="left" label="Logo Kiri" value={ps.kop.logoLeftUrl || ''} canEdit={isSuper} onChange={v=>applyLogo('left', v)} />
-                <KopLogo side="right" label="Logo Kanan" value={ps.kop.logoRightUrl || ''} canEdit={isSuper} onChange={v=>applyLogo('right', v)} />
-              </div>
-              <div className="sm:col-span-2"><Switch checked={ps.kop.showLogo} onChange={v=>setKop('showLogo', v)} label="Gunakan logo bawaan jika logo kiri kosong" size="sm" /></div>
-              <Inp label="Instansi Baris 1" value={ps.kop.instansi1} onChange={e=>setKop('instansi1', e.target.value)} />
-              <Inp label="Instansi Baris 2" value={ps.kop.instansi2} onChange={e=>setKop('instansi2', e.target.value)} />
-              <div className="sm:col-span-2"><Inp label="Subjudul / Sistem" value={ps.kop.sub} onChange={e=>setKop('sub', e.target.value)} /></div>
-              <div className="sm:col-span-2"><Inp label="Alamat" value={ps.kop.alamat} onChange={e=>setKop('alamat', e.target.value)} placeholder="Opsional" /></div>
-              <Inp label="Telepon" value={ps.kop.telepon} onChange={e=>setKop('telepon', e.target.value)} placeholder="Opsional" />
-              <Inp label="Email" value={ps.kop.email} onChange={e=>setKop('email', e.target.value)} placeholder="Opsional" />
-              <Inp label="Website" value={ps.kop.website} onChange={e=>setKop('website', e.target.value)} placeholder="Opsional" />
+            <CardHead
+              title="Cakupan Pengaturan Surat"
+              desc={isSuper
+                ? 'Superadmin dapat mengatur pengaturan global (untuk rekap gabungan) sekaligus pengaturan khusus tiap kategori.'
+                : 'Anda dapat mengatur kop & surat untuk kategori yang menjadi cakupan akun Anda.'}
+            />
+            <div className="p-4 sm:p-5 space-y-3">
+              {printCatsLoading ? (
+                <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin"/>Memuat daftar kategori…</div>
+              ) : (
+                <>
+                  {(isSuper || printCats.length > 1) ? (
+                    <label className="block max-w-xl">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{isSuper ? 'Terapkan pengaturan untuk' : 'Kategori yang diatur'}</span>
+                      <div className="mt-1.5">
+                        <Dropdown value={printScope} onChange={(v) => { setCmsg(null); setPrintScope(v); }} options={scopeOptions} />
+                      </div>
+                    </label>
+                  ) : printCats.length === 1 ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Kategori yang diatur</span>
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-2.5 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300">
+                        <Building2 className="w-3.5 h-3.5" />{printCats[0].name}
+                      </span>
+                    </div>
+                  ) : (
+                    <Notice ok={false} text="Akun ini belum memiliki kategori yang bisa diatur. Hubungi Superadmin untuk mengatur cakupan kategori akun Anda." />
+                  )}
+                  {printScope && printInherited && !printLoading && !printLoadError && !printCatsLoading && (
+                    <InfoNote>
+                      Belum ada pengaturan khusus untuk kategori <b>{selectedScopeName}</b>. Saat ini kategori tersebut memakai pengaturan global sebagai bawaan. Setelah disimpan, kategori ini akan memiliki pengaturan kop & surat sendiri.
+                    </InfoNote>
+                  )}
+                  {!printScope && isSuper && (
+                    <InfoNote>Pengaturan global dipakai untuk cetak Rekap gabungan semua kategori (tanpa filter kategori).</InfoNote>
+                  )}
+                </>
+              )}
             </div>
           </Card>
-          <div className="grid lg:grid-cols-2 gap-5">
-            <Card>
-              <CardHead title="Tanda Tangan — Berita Acara" desc="Blok kiri (pelapor/petugas) & kanan (mengetahui)." />
-              <div className="p-5 grid sm:grid-cols-2 gap-4">
-                <Inp label="Kiri: Jabatan/Label" value={ps.tandaTangan.beritaAcara.kiriJabatan} onChange={e=>setSign('beritaAcara','kiriJabatan',e.target.value)} />
-                <Inp label="Kiri: Nama (opsional)" value={ps.tandaTangan.beritaAcara.kiriNama} onChange={e=>setSign('beritaAcara','kiriNama',e.target.value)} placeholder="Kosong = ikut pelapor / titik-titik" />
-                <Inp label="Kanan: Kota" value={ps.tandaTangan.beritaAcara.kananKota} onChange={e=>setSign('beritaAcara','kananKota',e.target.value)} />
-                <Inp label="Kanan: Jabatan" value={ps.tandaTangan.beritaAcara.kananJabatan} onChange={e=>setSign('beritaAcara','kananJabatan',e.target.value)} />
-                <div className="sm:col-span-2"><Inp label="Kanan: Nama" value={ps.tandaTangan.beritaAcara.kananNama} onChange={e=>setSign('beritaAcara','kananNama',e.target.value)} placeholder="Nama pejabat/petugas (opsional)" /></div>
-              </div>
-            </Card>
-            <Card>
-              <CardHead title="Tanda Tangan — Rekap" desc="Blok penandatangan rekapitulasi laporan." />
-              <div className="p-5 grid sm:grid-cols-2 gap-4">
-                <Inp label="Kiri: Jabatan/Label" value={ps.tandaTangan.rekap.kiriJabatan} onChange={e=>setSign('rekap','kiriJabatan',e.target.value)} placeholder="Opsional" />
-                <Inp label="Kiri: Nama" value={ps.tandaTangan.rekap.kiriNama} onChange={e=>setSign('rekap','kiriNama',e.target.value)} placeholder="Opsional" />
-                <Inp label="Kanan: Kota" value={ps.tandaTangan.rekap.kananKota} onChange={e=>setSign('rekap','kananKota',e.target.value)} />
-                <Inp label="Kanan: Jabatan" value={ps.tandaTangan.rekap.kananJabatan} onChange={e=>setSign('rekap','kananJabatan',e.target.value)} />
-                <div className="sm:col-span-2"><Inp label="Kanan: Nama" value={ps.tandaTangan.rekap.kananNama} onChange={e=>setSign('rekap','kananNama',e.target.value)} placeholder="Nama pejabat/petugas (opsional)" /></div>
-              </div>
-            </Card>
+
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.95fr)] xl:items-start">
+            <fieldset disabled={fieldsetDisabled} className={cn('min-w-0 space-y-5 border-0 p-0 m-0', fieldsetDisabled && 'opacity-80')}>
+              <Card>
+                <CardHead title="Kop Surat / Laporan" desc="Identitas instansi dan logo pada bagian atas dokumen cetak." />
+                <div className="p-4 sm:p-5 grid sm:grid-cols-2 gap-4">
+                  <div className="sm:col-span-2 grid sm:grid-cols-2 gap-4">
+                    <KopLogo side="left" label="Logo Kiri" value={ps.kop.logoLeftUrl || ''} canEdit={canEditScope} onChange={v=>applyLogo('left', v)} />
+                    <KopLogo side="right" label="Logo Kanan" value={ps.kop.logoRightUrl || ''} canEdit={canEditScope} onChange={v=>applyLogo('right', v)} />
+                  </div>
+                  <div className="sm:col-span-2"><Switch checked={ps.kop.showLogo} onChange={v=>setKop('showLogo', v)} label="Gunakan logo Satpol PP bawaan jika logo kiri kosong" size="sm" /></div>
+                  <Inp label="Instansi Baris 1" value={ps.kop.instansi1} onChange={e=>setKop('instansi1', e.target.value)} />
+                  <Inp label="Instansi Baris 2" value={ps.kop.instansi2} onChange={e=>setKop('instansi2', e.target.value)} />
+                  <div className="sm:col-span-2"><Inp label="Subjudul / Sistem" value={ps.kop.sub} onChange={e=>setKop('sub', e.target.value)} /></div>
+                  <div className="sm:col-span-2"><Inp label="Alamat" value={ps.kop.alamat} onChange={e=>setKop('alamat', e.target.value)} placeholder="Opsional" /></div>
+                  <Inp label="Telepon" value={ps.kop.telepon} onChange={e=>setKop('telepon', e.target.value)} placeholder="Opsional" />
+                  <Inp label="Email" value={ps.kop.email} onChange={e=>setKop('email', e.target.value)} placeholder="Opsional" />
+                  <div className="sm:col-span-2"><Inp label="Website" value={ps.kop.website} onChange={e=>setKop('website', e.target.value)} placeholder="Opsional" /></div>
+                </div>
+              </Card>
+
+              <SignSettingsCard
+                title="Tanda Tangan — Berita Acara"
+                desc="Blok penandatangan Berita Acara. Bisa hanya kanan atau kanan & kiri, lengkap dengan NIP."
+                value={ps.tandaTangan.beritaAcara}
+                onChange={(k, v) => setSign('beritaAcara', k, v)}
+              />
+
+              <SignSettingsCard
+                title="Tanda Tangan — Rekap"
+                desc="Blok penandatangan rekapitulasi laporan. Bisa hanya kanan atau kanan & kiri, lengkap dengan NIP."
+                value={ps.tandaTangan.rekap}
+                onChange={(k, v) => setSign('rekap', k, v)}
+              />
+
+              <Card>
+                <CardHead title="Footer Dokumen" desc="Teks kecil di bagian bawah setiap dokumen cetak." />
+                <div className="p-4 sm:p-5"><Inp label="Teks Footer" value={ps.footer} onChange={e=>setPs(p=>({...p, footer:e.target.value}))} placeholder="Contoh: Dicetak dari SADEWA Admin" /></div>
+              </Card>
+            </fieldset>
+
+            <div className="order-first xl:order-none xl:sticky xl:top-4 min-w-0">
+              <Card className="overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 px-4 py-3 ws-hd">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2"><FileSignature className="w-4 h-4 text-blue-500" />Pratinjau Langsung</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Mengikuti isian Anda secara real-time.</div>
+                  </div>
+                  <button type="button" onClick={()=>setPreviewFull(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
+                    <Maximize2 className="w-3.5 h-3.5" />Perbesar
+                  </button>
+                </div>
+                <div className="p-3 sm:p-4 space-y-3">
+                  <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-1 gap-1">
+                    {([{ v: 'beritaAcara' as PreviewKind, label: 'Berita Acara' }, { v: 'rekap' as PreviewKind, label: 'Rekap' }]).map((opt) => (
+                      <button key={opt.v} type="button" onClick={()=>setPreviewKind(opt.v)}
+                        className={cn(
+                          'rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                          previewKind === opt.v ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800',
+                        )}>
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/40 overflow-hidden">
+                    <iframe title="Pratinjau dokumen cetak" srcDoc={previewDoc.html} className="block w-full bg-white h-[340px] sm:h-[420px] xl:h-[540px]" />
+                    {printLoading && (
+                      <div className="absolute inset-0 grid place-items-center bg-white/80 dark:bg-slate-950/70">
+                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Memuat pratinjau…</span>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-500">Pratinjau memakai data contoh. Perubahan langsung terlihat tanpa perlu menyimpan.</p>
+                </div>
+              </Card>
+            </div>
           </div>
-          <Card>
-            <CardHead title="Footer Dokumen" />
-            <div className="p-5"><Inp label="Teks Footer" value={ps.footer} onChange={e=>setPs(p=>({...p, footer:e.target.value}))} placeholder="Contoh: Dicetak dari SADEWA Admin" /></div>
-          </Card>
+
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {!isSuper && <span className="text-xs text-amber-500 mr-auto">Simpan dinonaktifkan: akun bukan superadmin.</span>}
-            <button disabled={cbusy || printLoading || !!printLoadError || !isSuper} type="submit" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold px-4 py-2.5 text-sm shadow-sm"><Save className="w-4 h-4"/>{cbusy?'Menyimpan…':'Simpan Kop Surat'}</button>
+            {!canEditScope && <span className="text-xs text-amber-600 dark:text-amber-400 mr-auto">Simpan dinonaktifkan untuk cakupan ini.</span>}
+            <button disabled={cbusy || printLoading || !!printLoadError || !canEditScope || (!isSuper && printCatsLoading)} type="submit"
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold px-4 py-2.5 text-sm shadow-sm">
+              <Save className="w-4 h-4"/>{cbusy ? 'Menyimpan…' : (printScope ? `Simpan Pengaturan ${selectedScopeName}` : 'Simpan Pengaturan Global')}
+            </button>
           </div>
-          </fieldset>
         </form>
       )}
 
@@ -339,6 +626,13 @@ export default function Pengaturan() {
           <Pw label="Konfirmasi Password Baru" value={rep} onChange={setRep} show={show.r} toggle={()=>setShow(s=>({...s,r:!s.r}))} autoComplete="new-password" />
         </form>
       </Modal>
+
+      <PrintPreviewModal
+        open={previewFull}
+        onClose={() => setPreviewFull(false)}
+        build={(opt) => buildPreviewDoc(previewKind, ps, previewScope, opt)}
+        defaultOrientation={previewKind === 'rekap' ? 'landscape' : 'portrait'}
+      />
     </div>
   );
 }
@@ -375,7 +669,7 @@ function KopLogo({ label, value, canEdit, onChange }: { side?: 'left' | 'right';
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50/60 dark:bg-slate-900/20 p-3 space-y-2.5">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50/60 dark:bg-slate-900/20 p-3 space-y-2.5 min-w-0">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{label}</span>
         {norm ? <button type="button" onClick={()=>onChange('')} disabled={!canEdit} className="text-[11px] font-semibold text-rose-500 hover:text-rose-400 disabled:opacity-40 inline-flex items-center gap-1"><XCircle className="w-3.5 h-3.5"/>Hapus</button> : null}
@@ -408,7 +702,7 @@ function KopLogo({ label, value, canEdit, onChange }: { side?: 'left' | 'right';
             </div>
             <button type="button" onClick={applyLink} disabled={!canEdit} className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50">Pakai Link</button>
           </div>
-          <div className="text-[10px] text-slate-400">Tersimpan di Firestore sebagai: <span className="font-mono text-slate-500">{norm || '— (kosong)'}</span>{/^logo[123]$/.test(norm) ? ' · logo bawaan' : (norm ? ' · tautan' : '')}. Tekan <b>Simpan Kop Surat</b> untuk menyimpan.</div>
+          <div className="text-[10px] text-slate-400 break-all">Logo aktif: <span className="font-mono text-slate-500">{norm || '— (kosong)'}</span>{/^logo[123]$/.test(norm) ? ' · logo bawaan' : (norm ? ' · tautan' : '')}.</div>
         </div>
       </div>
     </div>

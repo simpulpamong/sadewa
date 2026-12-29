@@ -447,7 +447,7 @@ async function createApp(): Promise<express.Express> {
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
-  // Pengaturan cetak/kop (tersimpan di Firestore app_settings/print; dipakai Rekap/Berita Acara)
+  // Pengaturan cetak/kop: global (app_settings/print) + per kategori (report_categories/{id}.print).
   function normKopLogo(v: any): string {
     const s = String(v ?? '').trim(); if (!s) return '';
     const low = s.toLowerCase();
@@ -458,24 +458,101 @@ async function createApp(): Promise<express.Express> {
   const DEFAULT_PRINT = {
     kop: { instansi1: 'SATUAN POLISI PAMONG PRAJA', instansi2: 'KABUPATEN PONOROGO', sub: 'SADEWA — Sistem Aksi Digital Praja Wibawa', alamat: '', telepon: '', email: '', website: '', showLogo: true, logoLeftUrl: '', logoRightUrl: '' },
     tandaTangan: {
-      beritaAcara: { kiriJabatan: 'Pelapor / Petugas', kiriNama: '', kananKota: 'Ponorogo', kananJabatan: 'Mengetahui / Petugas Admin', kananNama: '' },
-      rekap: { kiriJabatan: '', kiriNama: '', kananKota: 'Ponorogo', kananJabatan: 'Petugas Admin', kananNama: '' },
+      beritaAcara: { layout: 'kanan-kiri', kiriJabatan: 'Pelapor / Petugas', kiriNama: '', kiriNip: '', kananKota: 'Ponorogo', kananJabatan: 'Mengetahui / Petugas Admin', kananNama: '', kananNip: '' },
+      rekap: { layout: 'kanan-kiri', kiriJabatan: 'Dibuat oleh,', kiriNama: '', kiriNip: '', kananKota: 'Ponorogo', kananJabatan: 'Petugas Admin', kananNama: '', kananNip: '' },
     },
     footer: 'Dicetak dari SADEWA Admin',
-  };
+  } as const;
+  function normTtdLayout(rawLayout: any, rawSign: any, fallback: 'kanan' | 'kanan-kiri'): 'kanan' | 'kanan-kiri' {
+    if (rawLayout === 'kanan' || rawLayout === 'kanan-kiri') return rawLayout;
+    const hasLeftKey = rawSign && typeof rawSign === 'object' && ['kiriJabatan', 'kiriNama', 'kiriNip'].some(k => Object.prototype.hasOwnProperty.call(rawSign, k));
+    if (hasLeftKey) {
+      const hasLeftValue = [rawSign?.kiriJabatan, rawSign?.kiriNama, rawSign?.kiriNip].some(v => String(v ?? '').trim().length > 0);
+      return hasLeftValue ? 'kanan-kiri' : 'kanan';
+    }
+    return fallback;
+  }
+  function mergePrintSign(raw: any, def: any): any {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const str = (v: any, fb: string, max = 100) => String(v ?? fb).slice(0, max);
+    return {
+      layout: normTtdLayout(src.layout, src, def.layout === 'kanan' ? 'kanan' : 'kanan-kiri'),
+      kiriJabatan: str(src.kiriJabatan, def.kiriJabatan, 100),
+      kiriNama: str(src.kiriNama, def.kiriNama, 100),
+      kiriNip: str(src.kiriNip, def.kiriNip, 40),
+      kananKota: str(src.kananKota, def.kananKota, 80),
+      kananJabatan: str(src.kananJabatan, def.kananJabatan, 120),
+      kananNama: str(src.kananNama, def.kananNama, 100),
+      kananNip: str(src.kananNip, def.kananNip, 40),
+    };
+  }
   function mergePrint(data: any) {
     const d = data && typeof data === 'object' ? data : {};
+    const k = d.kop && typeof d.kop === 'object' ? d.kop : {};
     return {
-      kop: { ...DEFAULT_PRINT.kop, ...(d.kop || {}), logoLeftUrl: normKopLogo(d.kop?.logoLeftUrl), logoRightUrl: normKopLogo(d.kop?.logoRightUrl), showLogo: d.kop?.showLogo !== false },
-      tandaTangan: { beritaAcara: { ...DEFAULT_PRINT.tandaTangan.beritaAcara, ...(d.tandaTangan?.beritaAcara || {}) }, rekap: { ...DEFAULT_PRINT.tandaTangan.rekap, ...(d.tandaTangan?.rekap || {}) } },
+      kop: {
+        ...DEFAULT_PRINT.kop,
+        ...k,
+        instansi1: String(k.instansi1 ?? DEFAULT_PRINT.kop.instansi1).slice(0, 120),
+        instansi2: String(k.instansi2 ?? DEFAULT_PRINT.kop.instansi2).slice(0, 120),
+        sub: String(k.sub ?? DEFAULT_PRINT.kop.sub).slice(0, 160),
+        alamat: String(k.alamat ?? DEFAULT_PRINT.kop.alamat).slice(0, 200),
+        telepon: String(k.telepon ?? DEFAULT_PRINT.kop.telepon).slice(0, 60),
+        email: String(k.email ?? DEFAULT_PRINT.kop.email).slice(0, 80),
+        website: String(k.website ?? DEFAULT_PRINT.kop.website).slice(0, 80),
+        logoLeftUrl: normKopLogo(k.logoLeftUrl),
+        logoRightUrl: normKopLogo(k.logoRightUrl),
+        showLogo: k.showLogo !== false,
+      },
+      tandaTangan: {
+        beritaAcara: mergePrintSign(d.tandaTangan?.beritaAcara, DEFAULT_PRINT.tandaTangan.beritaAcara),
+        rekap: mergePrintSign(d.tandaTangan?.rekap, DEFAULT_PRINT.tandaTangan.rekap),
+      },
       footer: typeof d.footer === 'string' ? d.footer.slice(0, 160) : DEFAULT_PRINT.footer,
     };
   }
-  app.get('/api/admin/print-settings', auth, async (_req: any, res) => {
+  function sanitizePrintInput(b: any) {
+    const body = b && typeof b === 'object' ? b : {};
+    const k = body.kop && typeof body.kop === 'object' ? body.kop : {};
+    return {
+      kop: {
+        instansi1: String(k.instansi1 ?? DEFAULT_PRINT.kop.instansi1).slice(0, 120),
+        instansi2: String(k.instansi2 ?? DEFAULT_PRINT.kop.instansi2).slice(0, 120),
+        sub: String(k.sub ?? DEFAULT_PRINT.kop.sub).slice(0, 160),
+        alamat: String(k.alamat ?? '').slice(0, 200),
+        telepon: String(k.telepon ?? '').slice(0, 60),
+        email: String(k.email ?? '').slice(0, 80),
+        website: String(k.website ?? '').slice(0, 80),
+        showLogo: k.showLogo !== false,
+        logoLeftUrl: normKopLogo(k.logoLeftUrl),
+        logoRightUrl: normKopLogo(k.logoRightUrl),
+      },
+      tandaTangan: {
+        beritaAcara: mergePrintSign(body.tandaTangan?.beritaAcara, DEFAULT_PRINT.tandaTangan.beritaAcara),
+        rekap: mergePrintSign(body.tandaTangan?.rekap, DEFAULT_PRINT.tandaTangan.rekap),
+      },
+      footer: String(body.footer ?? DEFAULT_PRINT.footer).slice(0, 160),
+    };
+  }
+  app.get('/api/admin/print-settings', auth, async (req: any, res) => {
     try {
-      const db = getDb(); const snap = await db.collection('app_settings').doc('print').get();
-      const data = snap.exists ? (snap.data() as any) : {};
-      res.json({ success: true, settings: mergePrint(data) });
+      const db = getDb();
+      const categoryId = String(req.query?.categoryId || '').trim();
+      const globalSnap = await db.collection('app_settings').doc('print').get();
+      const globalData = globalSnap.exists ? (globalSnap.data() as any) : {};
+      const globalSettings = mergePrint(globalData);
+      if (categoryId) {
+        if (req.session.role !== 'superadmin' && !canAccessCategory(req, categoryId)) {
+          return res.status(403).json({ success: false, message: 'Tidak punya akses ke pengaturan kategori ini.' });
+        }
+        const catSnap = await db.collection('report_categories').doc(categoryId).get();
+        if (!catSnap.exists) return res.status(404).json({ success: false, message: 'Kategori tidak ditemukan.' });
+        const own = (catSnap.data() as any)?.print;
+        const hasOwn = own && typeof own === 'object' && Object.keys(own).length > 0;
+        res.json({ success: true, scope: 'category', categoryId, inherited: !hasOwn, settings: hasOwn ? mergePrint(own) : globalSettings });
+        return;
+      }
+      res.json({ success: true, scope: 'global', inherited: false, settings: globalSettings });
     } catch (e: any) {
       console.warn('[print-settings] GET failed:', e?.message || e);
       const msg = /FIREBASE|credential|permission|PERMISSION|not configured|initialize/i.test(String(e?.message||e))
@@ -484,32 +561,38 @@ async function createApp(): Promise<express.Express> {
       res.status(500).json({ success: false, message: msg });
     }
   });
-  app.put('/api/admin/print-settings', auth, superOnly, async (req: any, res) => {
+  app.put('/api/admin/print-settings', auth, async (req: any, res) => {
     try {
-      const db = getDb(); const b = req.body || {};
-      const settings = {
-        kop: {
-          instansi1: String(b.kop?.instansi1 ?? DEFAULT_PRINT.kop.instansi1).slice(0, 120),
-          instansi2: String(b.kop?.instansi2 ?? DEFAULT_PRINT.kop.instansi2).slice(0, 120),
-          sub: String(b.kop?.sub ?? DEFAULT_PRINT.kop.sub).slice(0, 160),
-          alamat: String(b.kop?.alamat ?? '').slice(0, 200),
-          telepon: String(b.kop?.telepon ?? '').slice(0, 60),
-          email: String(b.kop?.email ?? '').slice(0, 80),
-          website: String(b.kop?.website ?? '').slice(0, 80),
-          showLogo: b.kop?.showLogo !== false,
-          logoLeftUrl: normKopLogo(b.kop?.logoLeftUrl),
-          logoRightUrl: normKopLogo(b.kop?.logoRightUrl),
-        },
-        tandaTangan: {
-          beritaAcara: { kiriJabatan: String(b.tandaTangan?.beritaAcara?.kiriJabatan ?? DEFAULT_PRINT.tandaTangan.beritaAcara.kiriJabatan).slice(0, 80), kiriNama: String(b.tandaTangan?.beritaAcara?.kiriNama ?? '').slice(0, 80), kananKota: String(b.tandaTangan?.beritaAcara?.kananKota ?? 'Ponorogo').slice(0, 60), kananJabatan: String(b.tandaTangan?.beritaAcara?.kananJabatan ?? DEFAULT_PRINT.tandaTangan.beritaAcara.kananJabatan).slice(0, 80), kananNama: String(b.tandaTangan?.beritaAcara?.kananNama ?? '').slice(0, 80) },
-          rekap: { kiriJabatan: String(b.tandaTangan?.rekap?.kiriJabatan ?? '').slice(0, 80), kiriNama: String(b.tandaTangan?.rekap?.kiriNama ?? '').slice(0, 80), kananKota: String(b.tandaTangan?.rekap?.kananKota ?? 'Ponorogo').slice(0, 60), kananJabatan: String(b.tandaTangan?.rekap?.kananJabatan ?? DEFAULT_PRINT.tandaTangan.rekap.kananJabatan).slice(0, 80), kananNama: String(b.tandaTangan?.rekap?.kananNama ?? '').slice(0, 80) },
-        },
-        footer: String(b.footer ?? DEFAULT_PRINT.footer).slice(0, 160),
-        updatedAt: FieldValue.serverTimestamp(),
-      };
-      await db.collection('app_settings').doc('print').set(settings, { merge: true });
+      const db = getDb();
+      const categoryId = String(req.query?.categoryId || '').trim();
+      if (!categoryId) {
+        // Pengaturan global hanya untuk superadmin; verifikasi ulang ke akun (bukan cache sesi).
+        const snap = await db.collection('admin_users').doc(String(req.session?.userId || '')).get();
+        const account = snap.exists ? (snap.data() as any) : null;
+        if (!account || account.active === false || account.role !== 'superadmin') {
+          return res.status(403).json({ success: false, message: 'Pengaturan global hanya dapat diubah oleh superadmin.' });
+        }
+      } else {
+        if (req.session.role !== 'superadmin' && !canAccessCategory(req, categoryId)) {
+          return res.status(403).json({ success: false, message: 'Tidak punya akses ke pengaturan kategori ini.' });
+        }
+        const catSnap = await db.collection('report_categories').doc(categoryId).get();
+        if (!catSnap.exists) return res.status(404).json({ success: false, message: 'Kategori tidak ditemukan.' });
+      }
+      const settings = sanitizePrintInput(req.body || {});
+      if (categoryId) {
+        await db.collection('report_categories').doc(categoryId).set({ print: settings, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      } else {
+        await db.collection('app_settings').doc('print').set({ ...settings, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
       const saved = mergePrint(settings);
-      res.json({ success: true, message: 'Pengaturan cetak disimpan.', settings: saved });
+      res.json({
+        success: true,
+        message: categoryId ? 'Pengaturan kop & surat kategori disimpan.' : 'Pengaturan kop & surat global disimpan.',
+        scope: categoryId ? 'category' : 'global',
+        categoryId: categoryId || null,
+        settings: saved,
+      });
     } catch (e: any) { console.warn('[print-settings] PUT failed:', e?.message || e); res.status(500).json({ success: false, message: e?.message || 'Gagal menyimpan pengaturan cetak.' }); }
   });
 
