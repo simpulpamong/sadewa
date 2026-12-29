@@ -52,11 +52,11 @@ export function RegionInspector() {
   };
 
   return (
-    <div className="animate-fade-rise absolute right-3 top-3 z-[600] w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-pop">
-      <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">
+    <div className="animate-fade-rise absolute right-3 top-[108px] z-[600] max-h-[calc(100%-124px)] w-[300px] max-w-[calc(100%-24px)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl custom-scrollbar dark:border-slate-700 dark:bg-slate-900">
+      <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-slate-900">{props.name}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{props.name}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
             {props.type === 'kelurahan'
               ? `Desa/Kelurahan · Kecamatan ${props.districtName ?? '-'}`
               : props.type === 'kecamatan'
@@ -67,7 +67,7 @@ export function RegionInspector() {
         </div>
         <button
           onClick={() => app.selectRegion(null)}
-          className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           aria-label="Tutup inspector"
         >
           <X size={15} />
@@ -75,7 +75,7 @@ export function RegionInspector() {
       </div>
 
       <div className="px-4 py-3">
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
           Skor {activeCategory?.name ?? ''}
         </p>
         <div className="flex gap-1.5">
@@ -89,11 +89,10 @@ export function RegionInspector() {
                   activeCategory &&
                   app.setScore(activeCategory.id, props.id, active ? null : score)
                 }
-                className="flex h-9 flex-1 flex-col items-center justify-center rounded-lg border-2 text-[11px] font-bold transition"
+                className={`flex h-9 flex-1 flex-col items-center justify-center rounded-lg border-2 text-[11px] font-bold transition ${active ? 'text-white shadow-sm' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-slate-500'}`}
                 style={{
-                  background: active ? color : '#ffffff',
-                  borderColor: active ? color : '#e2e8f0',
-                  color: active ? '#ffffff' : '#64748b',
+                  background: active ? color : undefined,
+                  borderColor: active ? color : undefined,
                 }}
                 title={`${activeCategory?.bands[score - 1] ?? ''}`}
               >
@@ -102,7 +101,7 @@ export function RegionInspector() {
             );
           })}
         </div>
-        <p className="mt-1.5 text-[11px] text-slate-500">
+        <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
           {record ? `${activeCategory?.bands[record.score - 1]}` : 'Belum ada data'}
         </p>
 
@@ -114,7 +113,7 @@ export function RegionInspector() {
           onBlur={() => commitNote(noteDraft)}
         />
 
-        <div className="mt-2.5 flex items-center justify-between">
+        <div className="mt-2.5 flex items-center justify-between gap-2">
           {record?.updatedAt ? (
             <span className="text-[10px] text-slate-400">
               Diperbarui {new Date(record.updatedAt).toLocaleString('id-ID')}

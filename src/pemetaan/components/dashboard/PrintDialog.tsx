@@ -1,24 +1,19 @@
 'use client';
 
 /**
- * PrintDialog — pusat kendali percetakan HD:
- *  · Ukuran kertas A4, F4, A3, A2, A1, A0, dan kustom (mm apa pun — banner/spanduk),
- *  · Orientasi + DPI 150–600 dengan clamp otomatis sesuai batas canvas browser,
- *  · Kop instansi, judul, tahun, catatan kaki, blok tanda tangan,
- *  · Rentang peta (tampilan saat ini / seluruh wilayah), geometri resolusi penuh,
- *  · Tiga jalur keluaran:
- *      1) PDF HD client (raster 300–600 DPI + jsPDF)  — bekerja 100% offline,
- *      2) Cetak langsung ( PDF ke tab printer ),  
- *      3) Peta Vektor Server via POST /api/export-pdf (@react-pdf/renderer).
+ * PrintDialog — pusat ekspor peta HD.
+ * Seluruh pengaturan cetak (kertas, DPI, cakupan, kop, elemen, penandatangan)
+ * dikelola di menu Pengaturan › Pemetaan Kerawanan; dialog ini hanya
+ * menjalankan ekspor memakai pengaturan tersimpan.
  */
 
-import clsx from 'clsx';
-import { Download, FileDown, Loader2, Printer } from 'lucide-react';
+import { Download, FileDown, Loader2, Printer, Settings } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
-import { Button, Card, Dropdown, Field, Modal, ProgressBar, Segmented, Switch, TextArea, TextInput } from '@/pemetaan/components/ui';
-import { DPI_OPTIONS, effectiveDpiFor, mmToPx, PAPERS, resolvePaper } from '@/pemetaan/lib/paper';
+import { Button, Modal, ProgressBar } from '@/pemetaan/components/ui';
 import { baseLayerOption } from '@/pemetaan/lib/defaults';
+import { effectiveDpiFor, mmToPx, resolvePaper } from '@/pemetaan/lib/paper';
 import {
   buildPdfBlob,
   buildSheetFileName,
@@ -34,11 +29,12 @@ import {
 import { loadRegionJson, REGION_JSON, slugify, statsFor } from '@/pemetaan/lib/geo';
 import { useApp } from '@/pemetaan/lib/store';
 import { authHeaders, useAuth } from '@/context/AuthContext';
-import type { Orientation, PrintConfig, RegionFeature } from '@/pemetaan/lib/types';
+import type { PrintConfig, RegionFeature } from '@/pemetaan/lib/types';
 
 export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const app = useApp();
   const { token } = useAuth();
+  const navigate = useNavigate();
   const [progress, setProgress] = useState<{ frac: number; label: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -58,14 +54,28 @@ export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => v
       ? 'kecamatan'
       : 'kabupaten';
   const selectedDistrictName = selectedPrintDistrict?.properties.name;
+  const resolved = resolvePaper(config.paperId, config.orientation, config.customWidthMm, config.customHeightMm);
+  const effDpi = effectiveDpiFor({ paperWidth: resolved.width, paperHeight: resolved.height }, config.dpi);
+  const pxW = Math.round(mmToPx(resolved.width) * (effDpi / 96));
+  const pxH = Math.round(mmToPx(resolved.height) * (effDpi / 96));
   const effectiveHeaderTitle = printExtentMode === 'kecamatan' && selectedDistrictName
     ? `PETA KERAWANAN WILAYAH KECAMATAN ${selectedDistrictName.toLocaleUpperCase('id-ID')}`
     : config.header.title;
-  const resolved = resolvePaper(config.paperId, config.orientation, config.customWidthMm, config.customHeightMm);
-  const layoutEstimate = { paperWidth: resolved.width, paperHeight: resolved.height };
-  const effDpi = effectiveDpiFor(layoutEstimate, config.dpi);
-  const pxW = Math.round(mmToPx(resolved.width) * (effDpi / 96));
-  const pxH = Math.round(mmToPx(resolved.height) * (effDpi / 96));
+  const extentLabel = config.mapMode === 'kecamatan'
+    ? 'Seluruh kecamatan'
+    : printExtentMode === 'kecamatan'
+      ? `Desa di Kec. ${selectedDistrictName ?? '—'}`
+      : 'Seluruh desa/kelurahan';
+  const activeElements = [
+    config.showHeader ? 'Kop' : null,
+    config.showLegend ? 'Legenda' : null,
+    config.showScaleBar ? 'Skala' : null,
+    config.showNorthArrow ? 'Arah utara' : null,
+    config.showLabels ? 'Label' : null,
+    config.showTimestamp ? 'Tanggal' : null,
+    config.showSignature ? 'Tanda tangan' : null,
+    config.showFooterNote ? 'Catatan kaki' : null,
+  ].filter(Boolean) as string[];
 
   /* ------------------------------------------------------------------ job */
 
@@ -131,9 +141,8 @@ export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => v
     try {
       const selectedLayer = baseLayerOption(app.view.baseLayer);
       if (!selectedLayer.url) throw new Error('URL tile basemap belum tersedia.');
-      const source = { url: selectedLayer.url, attribution: selectedLayer.attribution };
-      basemapUrl = source.url;
-      basemapAttribution = source.attribution;
+      basemapUrl = selectedLayer.url;
+      basemapAttribution = selectedLayer.attribution;
     } catch {
       app.toast({
         type: 'warning',
@@ -151,7 +160,7 @@ export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => v
       scores: app.scores,
       stats,
       bounds: null,
-          basemap: app.view.baseLayer,
+      basemap: app.view.baseLayer,
       basemapUrl,
       basemapAttribution,
     };
@@ -234,276 +243,86 @@ export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => v
         if (!busy) onClose();
       }}
       title="Cetak Peta HD"
-      description="Kertas A4–A0/banner kustom · DPI hingga 600 · kop surat + legenda kartografis lengkap"
-      width="max-w-2xl"
+      description="Ekspor peta memakai pengaturan cetak yang tersimpan."
+      width="max-w-xl"
     >
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {/* ------------------------------------------------- kertas & orientasi */}
-        <Card title="Ukuran Kertas & Orientasi" className="md:col-span-2">
-          <div className="flex flex-wrap gap-1.5">
-            {PAPERS.map((paper) => (
-              <PaperChip
-                key={paper.id}
-                active={config.paperId === paper.id}
-                label={paper.label}
-                onClick={() => app.updatePrint({ paperId: paper.id })}
-              />
-            ))}
-            <PaperChip
-              active={config.paperId === 'custom'}
-              label="Kustom"
-              onClick={() => app.updatePrint({ paperId: 'custom' })}
-            />
+      <div className="space-y-3">
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
+          <div className="mb-2.5 flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Pengaturan Aktif</div>
+              <div className="mt-0.5 truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">{effectiveHeaderTitle || 'Peta Kerawanan Wilayah'}</div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => { onClose(); navigate('/pengaturan/pemetaan'); }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300"
+            >
+              <Settings size={12} /> Ubah di Pengaturan
+            </button>
           </div>
 
-          {config.paperId === 'custom' ? (
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <Field label="Lebar (mm)" hint="mis. 3000 untuk spanduk 3 m">
-                <TextInput
-                  min={50}
-                  max={6000}
-                  type="number"
-                  value={config.customWidthMm}
-                  onChange={(e) => app.updatePrint({ customWidthMm: Number(e.target.value) })}
-                />
-              </Field>
-              <Field label="Tinggi (mm)">
-                <TextInput
-                  min={50}
-                  max={6000}
-                  type="number"
-                  value={config.customHeightMm}
-                  onChange={(e) => app.updatePrint({ customHeightMm: Number(e.target.value) })}
-                />
-              </Field>
+          <dl className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900/30">
+              <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Kertas</dt>
+              <dd className="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{resolved.label} · {config.orientation === 'portrait' ? 'Potret' : 'Lanskap'}</dd>
+            </div>
+            <div className="rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900/30">
+              <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Resolusi</dt>
+              <dd className="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{effDpi} DPI · {pxW}×{pxH} px</dd>
+            </div>
+            <div className="rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900/30">
+              <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Cakupan</dt>
+              <dd className="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{extentLabel}</dd>
+            </div>
+            <div className="col-span-2 rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900/30 sm:col-span-3">
+              <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Elemen & Kategori</dt>
+              <dd className="mt-1 flex flex-wrap gap-1">
+                <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">{app.activeCategory?.name ?? 'Tanpa kategori'}</span>
+                {activeElements.length ? activeElements.map((item) => (
+                  <span key={item} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{item}</span>
+                )) : <span className="text-[10px] text-slate-400">Semua elemen dimatikan</span>}
+              </dd>
+            </div>
+          </dl>
+          {effDpi < config.dpi ? (
+            <p className="mt-2 text-[10.5px] text-amber-600 dark:text-amber-400">
+              DPI diturunkan otomatis dari {config.dpi} ke {effDpi} mengikuti batas aman canvas browser.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/40">
+          {progress ? (
+            <div className="mb-3">
+              <div className="mb-1.5 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <Loader2 size={13} className="animate-spin text-blue-600" />
+                {progress.label}
+              </div>
+              <ProgressBar value={progress.frac * 100} />
             </div>
           ) : null}
+          {done ? <p className="mb-3 text-xs font-medium text-emerald-600 dark:text-emerald-400">{done}</p> : null}
 
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <Field label="Orientasi">
-              <Segmented<Orientation>
-                value={config.orientation}
-                onChange={(orientation) => app.updatePrint({ orientation })}
-                options={[
-                  { value: 'portrait', label: 'Potret' },
-                  { value: 'landscape', label: 'Lanskap' },
-                ]}
-              />
-            </Field>
-            <Field label="Kualitas (DPI)">
-              <Dropdown
-                value={String(config.dpi)}
-                ariaLabel="Kualitas cetak DPI"
-                onChange={(value) => app.updatePrint({ dpi: Number(value) })}
-                options={DPI_OPTIONS.map((dpi) => ({ value: String(dpi), label: `${dpi} DPI` }))}
-              />
-            </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button loading={busy} onClick={() => exportClientPdf('download')}>
+              <Download size={15} /> Unduh PDF HD
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => exportClientPdf('print')}>
+              <Printer size={15} /> Cetak langsung
+            </Button>
+            <Button variant="soft" disabled={busy} onClick={exportServerVector}>
+              <FileDown size={15} /> Peta Vektor (Server)
+            </Button>
           </div>
-
-          <div className="mt-2.5 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-            Saat ini: <span className="font-semibold text-slate-700">{resolved.label}</span> ·{' '}
-            {resolved.width}×{resolved.height} mm · cetak {pxW}×{pxH} px{' '}
-            <span className="font-semibold text-slate-700">({effDpi} DPI efektif)</span>
-            {effDpi < config.dpi ? (
-              <span className="text-amber-600"> — DPI diturunkan otomatis mengikuti batas canvas browser.</span>
-            ) : null}
-          </div>
-        </Card>
-
-        {/* ------------------------------------------------------- rentang peta */}
-        <Card title="Wilayah Cetak">
-          <div className="flex flex-col gap-2.5">
-            <Segmented
-              value={config.mapMode}
-              onChange={(mapMode) => app.updatePrint({
-                mapMode,
-                ...(mapMode === 'kecamatan' ? { extentMode: 'kabupaten' as const } : {}),
-              })}
-              options={[
-                { value: 'kecamatan', label: `Peta Kecamatan (${app.kecamatanList.length || 21})` },
-                { value: 'desa', label: 'Peta Desa/Kelurahan' },
-              ]}
-            />
-            {config.mapMode === 'desa' ? (
-              <>
-                <Segmented
-                  value={config.extentMode}
-                  onChange={(extentMode) => app.updatePrint({
-                    extentMode,
-                    ...(extentMode === 'kecamatan' && !config.selectedKecamatanCode && app.kecamatanList[0]
-                      ? { selectedKecamatanCode: app.kecamatanList[0].properties.code }
-                      : {}),
-                  })}
-                  options={[
-                    { value: 'kabupaten', label: 'Seluruh Kabupaten' },
-                    { value: 'kecamatan', label: 'Kecamatan tertentu' },
-                  ]}
-                />
-                {config.extentMode === 'kecamatan' ? (
-                  <Dropdown
-                    value={selectedPrintDistrict?.properties.code ?? ''}
-                    ariaLabel="Pilih kecamatan untuk peta cetak desa"
-                    onChange={(selectedKecamatanCode) => app.updatePrint({ selectedKecamatanCode })}
-                    options={[
-                      { value: '', label: 'Pilih kecamatan' },
-                      ...app.kecamatanList.map((district) => ({
-                        value: district.properties.code,
-                        label: `Kec. ${district.properties.name}`,
-                      })),
-                    ]}
-                  />
-                ) : null}
-              </>
-            ) : null}
-          </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-            {config.mapMode === 'kecamatan'
-              ? 'Menampilkan seluruh wilayah kecamatan di Kabupaten Ponorogo.'
-              : printExtentMode === 'kecamatan'
-                ? 'Menampilkan desa/kelurahan dan batas kecamatan terpilih.'
-                : 'Menampilkan seluruh desa/kelurahan se-Kabupaten Ponorogo.'}{' '}
-            Cakupan peta otomatis pas pada batas wilayah.
+          <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
+            “Unduh PDF HD” & “Cetak langsung” dirender di perangkat (berfungsi luring penuh).
+            “Peta Vektor (Server)” menghasilkan PDF vektor murni via API — teks dan garis tidak
+            pernah rasterisasi, ideal untuk percetakan skala besar A0/banner.
           </p>
-          <div className="mt-2">
-            <Switch
-              label="Geometri resolusi penuh (±8 MB, disimpan luring untuk pengecetakan berikutnya)"
-              checked={config.preferFullGeometry}
-              onChange={(preferFullGeometry) => app.updatePrint({ preferFullGeometry })}
-            />
-          </div>
-        </Card>
-
-        {/* ------------------------------------------------- elemen kartografis */}
-        <Card title="Elemen Peta">
-          <div className="grid grid-cols-1">
-            <Switch label="Legenda" checked={config.showLegend} onChange={(v) => app.updatePrint({ showLegend: v })} />
-            <Switch label="Batang skala" checked={config.showScaleBar} onChange={(v) => app.updatePrint({ showScaleBar: v })} />
-            <Switch label="Panah utara" checked={config.showNorthArrow} onChange={(v) => app.updatePrint({ showNorthArrow: v })} />
-            <Switch
-              label={config.mapMode === 'desa' ? 'Label nama desa/kelurahan' : 'Label nama kecamatan'}
-              checked={config.showLabels}
-              onChange={(v) => app.updatePrint({ showLabels: v })}
-            />
-            <Switch label="Kop surat" checked={config.showHeader} onChange={(v) => app.updatePrint({ showHeader: v })} />
-            <Switch label="Tanggal cetak" checked={config.showTimestamp} onChange={(v) => app.updatePrint({ showTimestamp: v })} />
-            <Switch label="Blok tanda tangan" checked={config.showSignature} onChange={(v) => app.updatePrint({ showSignature: v })} />
-          </div>
-        </Card>
-
-        {/* ------------------------------------------------------------ kop & ttd */}
-        <Card title="Kop & Penandatangan" className="md:col-span-2">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label={printExtentMode === 'kecamatan' ? 'Judul peta (otomatis)' : 'Judul peta'}>
-              <TextInput
-                value={effectiveHeaderTitle}
-                readOnly={printExtentMode === 'kecamatan'}
-                onChange={(e) => app.updateHeader({ title: e.target.value })}
-              />
-            </Field>
-            <Field label="Subjudul (opsional)">
-              <TextInput value={config.header.subtitle} onChange={(e) => app.updateHeader({ subtitle: e.target.value })} />
-            </Field>
-            <Field label="Instansi baris 1">
-              <TextInput value={config.header.agencyLine1} onChange={(e) => app.updateHeader({ agencyLine1: e.target.value })} />
-            </Field>
-            <Field label="Instansi baris 2">
-              <TextInput value={config.header.agencyLine2} onChange={(e) => app.updateHeader({ agencyLine2: e.target.value })} />
-            </Field>
-            <Field label="Catatan kaki">
-              <TextArea
-                className="min-h-[60px] text-xs"
-                value={config.footnote}
-                onChange={(e) => app.updatePrint({ footnote: e.target.value })}
-              />
-            </Field>
-            <Field label="Blok tanda tangan">
-              <div className="grid grid-cols-2 gap-2">
-                <TextInput placeholder="Nama jabatan" value={config.signer.jabatan} onChange={(e) => app.updateSigner({ jabatan: e.target.value })} />
-                <TextInput placeholder="Nama (maks. 30 huruf)" value={config.signer.nama} onChange={(e) => app.updateSigner({ nama: e.target.value })} />
-                <TextInput placeholder="NIP" value={config.signer.nip} onChange={(e) => app.updateSigner({ nip: e.target.value })} />
-                <TextInput placeholder="Tempat ditetapkan" value={config.signer.tempat} onChange={(e) => app.updateSigner({ tempat: e.target.value })} />
-              </div>
-            </Field>
-            <Field label="Logo instansi (PNG/JPG)">
-              <div className="flex items-center gap-2">
-                {config.header.logo ? (
-                  <>
-                    <img src={config.header.logo} alt="Logo" className="h-10 w-10 border border-slate-200 rounded-lg object-contain bg-white" />
-                    <Button variant="ghost" size="sm" onClick={() => app.updateHeader({ logo: null })}>
-                      Hapus logo
-                    </Button>
-                  </>
-                ) : (
-                  <label className="cursor-pointer rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500 transition hover:border-brand-400 hover:text-brand-600">
-                    Unggah logo…
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => app.updateHeader({ logo: String(reader.result) });
-                        reader.readAsDataURL(file);
-                      }}
-                    />
-                  </label>
-                )}
-              </div>
-            </Field>
-          </div>
-        </Card>
-      </div>
-
-      {/* ------------------------------------------------------------- keluaran */}
-      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-        {progress ? (
-          <div className="mb-3">
-            <div className="mb-1.5 flex items-center gap-2 text-xs text-slate-600">
-              <Loader2 size={13} className="animate-spin text-brand-600" />
-              {progress.label}
-            </div>
-            <ProgressBar value={progress.frac * 100} />
-          </div>
-        ) : null}
-        {done ? <p className="mb-3 text-xs font-medium text-emerald-600">{done}</p> : null}
-
-        <div className="flex flex-wrap gap-2">
-          <Button loading={busy} onClick={() => exportClientPdf('download')}>
-            <Download size={15} /> Unduh PDF HD
-          </Button>
-          <Button variant="outline" disabled={busy} onClick={() => exportClientPdf('print')}>
-            <Printer size={15} /> Cetak langsung
-          </Button>
-          <Button variant="soft" disabled={busy} onClick={exportServerVector}>
-            <FileDown size={15} /> Peta Vektor (Server)
-          </Button>
         </div>
-        <p className="mt-2 text-[10.5px] leading-relaxed text-slate-400">
-          “Unduh PDF HD” & “Cetak langsung” dirender di perangkat (berfungsi luring penuh).
-          “Peta Vektor (Server)” menghasilkan PDF vektor murni via API — teks dan garis tidak
-          pernah rasterisasi, ideal untuk percetakan skala besar A0/banner.
-        </p>
       </div>
     </Modal>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-
-function PaperChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={clsx(
-        'rounded-lg border px-3 py-1.5 text-xs font-semibold transition',
-        active
-          ? 'border-brand-500 bg-brand-600 text-white shadow-sm'
-          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900',
-      )}
-    >
-      {label}
-    </button>
   );
 }

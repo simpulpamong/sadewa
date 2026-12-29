@@ -1,54 +1,110 @@
 'use client';
 
 /**
- * Dashboard Pemetaan — peta di ATAS, panel kontrol di BAWAH (tanpa sidebar sendiri),
- * menyatu penuh dengan SADEWA (tanpa toggle tema terpisah).
+ * Dashboard Pemetaan — peta selalu terlihat sebagai fokus utama, dengan panel
+ * kontrol bertab di samping (desktop) atau di bawah peta (mobile).
+ * Seluruh pengaturan cetak dikelola di Pengaturan › Pemetaan Kerawanan.
  */
 
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { CategoryDialog } from './CategoryDialog';
 import { PrintDialog } from './PrintDialog';
 import { RegionInspector } from './RegionInspector';
-import { SettingsDialog } from './SettingsDialog';
 import { Sidebar } from './Sidebar';
 import { MapClient } from '@/pemetaan/components/map/MapClient';
 import { useApp } from '@/pemetaan/lib/store';
+import { RISK_SCORES } from '@/pemetaan/lib/types';
 import type { ReportPoint } from '@/pemetaan/components/map/MapCanvas';
 
-export function Dashboard({ reportPoints = [], loading = false }: { reportPoints?: ReportPoint[]; loading?: boolean }) {
+export function Dashboard({
+  reportPoints = [],
+  loading = false,
+  header,
+  recap,
+}: {
+  reportPoints?: ReportPoint[];
+  loading?: boolean;
+  header?: ReactNode;
+  recap?: ReactNode;
+}) {
   const app = useApp();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [printOpen, setPrintOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [categoryEditingId, setCategoryEditingId] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
 
-  if (!app.ready) return <SplashScreen />;
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('print') !== '1') return;
+    setPrintOpen(true);
+    params.delete('print');
+    const search = params.toString();
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
 
   return (
-    <div className="flex w-full flex-col gap-4">
-      {/* Card peta — sama persis gaya dengan menu Peta */}
-      <div className="relative w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 shadow-sm h-[72vh] min-h-[440px]">
-        <MapClient reportPoints={reportPoints} />
-        <RegionInspector />
-        {loading && (
-          <div className="pointer-events-none absolute left-3 top-3 z-[600] rounded-md border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-200 shadow-md backdrop-blur-sm">Memuat titik laporan…</div>
-        )}
-      </div>
+    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-148px)] lg:min-h-[600px]">
+      {header}
 
-      {/* Card kontrol (terpisah, di bawah peta) */}
-      <Sidebar
-        onOpenPrint={() => setPrintOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenCategoryEditor={(id) => {
-          setCategoryEditingId(id);
-          setCategoryOpen(true);
-        }}
-      />
+      {!app.ready ? (
+        <SplashScreen />
+      ) : (
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_400px]">
+          {/* Peta — selalu tampil seperti menu Peta Laporan */}
+          <div className="relative h-[56vh] min-h-[360px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:h-auto lg:min-h-0">
+            <MapClient reportPoints={reportPoints} />
+            <RegionInspector />
+            <MapLegend />
+            {loading ? (
+              <div className="pointer-events-none absolute left-3 top-3 z-[600] rounded-md border border-slate-200 bg-white/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-md backdrop-blur-sm dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+                Memuat titik laporan…
+              </div>
+            ) : null}
+          </div>
+
+          <Sidebar
+            recap={recap}
+            onOpenPrint={() => setPrintOpen(true)}
+            onOpenSettings={() => navigate('/pengaturan/pemetaan')}
+            onOpenCategoryEditor={(id) => {
+              setCategoryEditingId(id);
+              setCategoryOpen(true);
+            }}
+          />
+        </div>
+      )}
 
       <PrintDialog open={printOpen} onClose={() => setPrintOpen(false)} />
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <CategoryDialog open={categoryOpen} onClose={() => setCategoryOpen(false)} editingId={categoryEditingId} />
+    </div>
+  );
+}
+
+function MapLegend() {
+  const app = useApp();
+  const category = app.activeCategory;
+  if (!category) return null;
+  return (
+    <div className="pointer-events-none absolute bottom-3 left-3 z-[500] max-w-[calc(100%-24px)] rounded-xl border border-slate-200 bg-white/95 px-3 py-2 shadow-lg backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/90">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <span className="h-2 w-2 rounded-full" style={{ background: category.palette[2] }} />
+        <span className="truncate">{category.name}</span>
+      </div>
+      <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+        {RISK_SCORES.map((score) => (
+          <span key={score} className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="h-2.5 w-2.5 rounded-[3px] border border-black/10" style={{ background: category.palette[score - 1] }} />
+            {category.bands[score - 1]}
+          </span>
+        ))}
+        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+          <span className="h-2.5 w-2.5 rounded-[3px] border border-slate-300 dark:border-slate-600" style={{ background: category.noDataColor }} />
+          Belum data
+        </span>
+      </div>
     </div>
   );
 }
@@ -59,10 +115,10 @@ function SplashScreen() {
       role="status"
       aria-live="polite"
       aria-busy="true"
-      className="flex min-h-[360px] w-full flex-col items-center justify-center bg-slate-50 dark:bg-[#0B1120]"
+      className="flex min-h-[360px] flex-1 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0F172A]"
     >
       <div className="relative flex h-16 w-16 items-center justify-center">
-        <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 dark:border-slate-700 border-t-blue-600" />
+        <div aria-hidden="true" className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 border-t-blue-600 dark:border-slate-700" />
         <span className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-700 shadow-sm"><img src="/assets/sadewa.svg" alt="SADEWA" className="h-6 w-6 object-contain" /></span>
       </div>
       <div className="mt-4 text-center">

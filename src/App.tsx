@@ -1,9 +1,11 @@
 import React, { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DialogProvider } from './components/ui';
 import Login from './pages/Login';
 import Layout from './components/Layout';
+import { AppProvider as PemetaanProvider } from '@/pemetaan/lib/store';
+import { ToastViewport } from '@/pemetaan/components/ui/ToastViewport';
 
 const Beranda = lazy(() => import('./pages/Beranda'));
 const InputLaporan = lazy(() => import('./pages/InputLaporan'));
@@ -71,6 +73,17 @@ function Splash({ label = 'Memuat workspace…' }: { label?: string }) {
   );
 }
 
+function PemetaanLayout() {
+  const { token } = useAuth();
+  const location = useLocation();
+  return (
+    <PemetaanProvider token={token} warmFullGeometry={location.pathname.startsWith('/pemetaan')}>
+      <Outlet />
+      <ToastViewport />
+    </PemetaanProvider>
+  );
+}
+
 function RoutesInner() {
   const { user, loading } = useAuth();
   if (loading) return <Splash label="Menyiapkan sesi…" />;
@@ -85,15 +98,17 @@ function RoutesInner() {
         {/* Statistik redirect ke beranda — grafik sudah ada di dashboard */}
         <Route path="statistik" element={<Navigate to="/beranda" replace />} />
         <Route path="peta" element={<PetaLaporan />} />
-        <Route path="pemetaan" element={<PemetaanKerawanan />} />
+        <Route element={<PemetaanLayout />}>
+          <Route path="pemetaan" element={<PemetaanKerawanan />} />
+          <Route path="pengaturan" element={<Pengaturan />} />
+          <Route path="pengaturan/:tab" element={<Pengaturan />} />
+        </Route>
         <Route path="kategori" element={<KategoriFolder />} />
         <Route path="kategori/:tab" element={<KategoriFolder />} />
         <Route path="format" element={<FormatParser />} />
         <Route path="drive" element={<Drive />} />
         <Route path="sampah" element={<Sampah />} />
         <Route path="pengguna" element={<Guard superOnly><Pengguna /></Guard>} />
-        <Route path="pengaturan" element={<Pengaturan />} />
-        <Route path="pengaturan/:tab" element={<Pengaturan />} />
         {/* Kompatibilitas tautan lama */}
         <Route path="format-parser" element={<Navigate to="/format" replace />} />
         <Route path="dashboard" element={<Navigate to="/beranda" replace />} />

@@ -94,6 +94,7 @@ export interface AppState {
   updatePrint: (patch: Partial<PrintConfig>) => void;
   updateHeader: (patch: Partial<PrintConfig['header']>) => void;
   updateSigner: (patch: Partial<PrintConfig['signer']>) => void;
+  savePrintNow: (next?: PrintConfig) => Promise<void>;
 
   view: ViewState;
   updateView: (patch: Partial<ViewState>) => void;
@@ -121,12 +122,35 @@ export function useApp(): AppState {
   return ctx;
 }
 
-function debouncePersist(fn: (value: never) => void, ms: number) {
+function debouncePersist<T>(fn: (value: T) => void, ms: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return (value: unknown) => {
+  let last: T | undefined;
+  let hasPending = false;
+  const run = (value: T) => {
+    last = value;
+    hasPending = true;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => fn(value as never), ms);
+    timer = setTimeout(() => {
+      hasPending = false;
+      fn(value);
+    }, ms);
   };
+  /** Tulis nilai terakhir yang belum tersimpan (dipakai saat provider dilepas). */
+  run.flush = () => {
+    if (timer) clearTimeout(timer);
+    if (hasPending && last !== undefined) {
+      hasPending = false;
+      fn(last);
+    }
+  };
+  /** Batalkan tulisan tertunda (dipakai saat reset data). */
+  run.cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    hasPending = false;
+    last = undefined;
+  };
+  return run;
 }
 
 async function apiFetch(path: string, token: string | null | undefined, init?: RequestInit) {
@@ -140,7 +164,7 @@ async function apiFetch(path: string, token: string | null | undefined, init?: R
   return data as any;
 }
 
-export function AppProvider({ children, token }: { children: ReactNode; token?: string | null }) {
+export function AppProvider({ children, token, warmFullGeometry = true }: { children: ReactNode; token?: string | null; warmFullGeometry?: boolean }) {
   const [ready, setReady] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [geo, setGeo] = useState<GeoState>({
@@ -155,6 +179,8 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
   const [activeCategoryId, setActiveCategoryIdState] = useState<string | null>(null);
   const [scores, setScores] = useState<ScoreMap>({});
   const [print, setPrint] = useState<PrintConfig>(() => defaultPrintConfig(HEADER_TITLE));
+  const printRef = useRef(print);
+  printRef.current = print;
   const [view, setView] = useState<ViewState>(DEFAULT_VIEW);
   const mapInfoRef = useRef<MapInfoSnap>({
     bounds: null,
@@ -182,20 +208,28 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
   // Kategori & skor: sumber kebenaran = Firestore (via API). IDB = cache lokal (gesit/offline-read).
   // Print & view & geo: lokal (IDB) untuk performa.
 
-  const cacheCategories = useRef(debouncePersist(
-    (value: RiskCategory[]) => void idbSet(STORE.documents, 'categories', value), 240,
-  ) as (v: unknown) => void).current;
-  const cacheScores = useRef(debouncePersist(
-    (value: ScoreMap) => void idbSet(STORE.documents, 'scores', value), 160,
-  ) as (v: unknown) => void).current;
+  const cacheCategories = useRef(debouncePersist<RiskCategory[]>(
+    (value) => { void idbSet(STORE.documents, 'categories', value); }, 240,
+  )).current;
+  const cacheScores = useRef(debouncePersist<ScoreMap>(
+    (value) => { void idbSet(STORE.documents, 'scores', value); }, 160,
+  )).current;
   const saveCategories = cacheCategories; // kompatibilitas pemakaian lokal
   const saveScores = cacheScores;
-  const savePrint = useRef(debouncePersist(
-    (value: PrintConfig) => void idbSet(STORE.documents, 'print', value), 240,
-  ) as (v: unknown) => void).current;
-  const saveView = useRef(debouncePersist(
-    (value: ViewState) => void idbSet(STORE.documents, 'view', value), 240,
-  ) as (v: unknown) => void).current;
+  const savePrint = useRef(debouncePersist<PrintConfig>(
+    (value) => { void idbSet(STORE.documents, 'print', value); }, 240,
+  )).current;
+  const saveView = useRef(debouncePersist<ViewState>(
+    (value) => { void idbSet(STORE.documents, 'view', value); }, 240,
+  )).current;
+
+  // Pastikan perubahan pengaturan (termasuk saat berpindah menu) tidak hilang.
+  useEffect(() => () => {
+    cacheCategories.flush();
+    cacheScores.flush();
+    savePrint.flush();
+    saveView.flush();
+  }, [cacheCategories, cacheScores, savePrint, saveView]);
   const fullGeometryWarmupStarted = useRef(false);
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -400,7 +434,7 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
   // tetap langsung bisa dipakai dari geometri ringan; detail ini melengkapi
   // cetak beresolusi tinggi saat perangkat nanti sedang luring.
   useEffect(() => {
-    if (!ready || geo.loading || !geo.kecamatan || !geo.kelurahan || fullGeometryWarmupStarted.current) return;
+    if (!warmFullGeometry || !ready || geo.loading || !geo.kecamatan || !geo.kelurahan || fullGeometryWarmupStarted.current) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     fullGeometryWarmupStarted.current = true;
@@ -422,7 +456,7 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
       })();
     }, 1800);
     return () => window.clearTimeout(timer);
-  }, [geo.kecamatan, geo.kelurahan, geo.loading, ready]);
+  }, [geo.kecamatan, geo.kelurahan, geo.loading, ready, warmFullGeometry]);
 
   /* ------------------------------ Mutasi data ----------------------------- */
 
@@ -582,6 +616,10 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
     [savePrint],
   );
 
+  const savePrintNow = useCallback(async (next?: PrintConfig) => {
+    await idbSet(STORE.documents, 'print', next ?? printRef.current);
+  }, []);
+
   const updateView = useCallback(
     (patch: Partial<ViewState>) => {
       setView((prev) => {
@@ -734,6 +772,10 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
   );
 
   const resetAll = useCallback(async () => {
+    cacheCategories.cancel();
+    cacheScores.cancel();
+    savePrint.cancel();
+    saveView.cancel();
     await Promise.all([
       idbDel(STORE.documents, 'categories'),
       idbDel(STORE.documents, 'scores'),
@@ -761,7 +803,7 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
       } catch {}
     }
     toast({ type: 'info', title: 'Data pemetaan direset.' });
-  }, [toast, cacheCategories, cacheScores]);
+  }, [toast, cacheCategories, cacheScores, savePrint, saveView]);
 
   const clearGeoCache = useCallback(async () => {
     await Promise.all([
@@ -798,6 +840,7 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
       updatePrint,
       updateHeader,
       updateSigner,
+      savePrintNow,
       view,
       updateView,
       get mapInfo() {
@@ -818,7 +861,7 @@ export function AppProvider({ children, token }: { children: ReactNode; token?: 
       geo, reloadGeo, clearGeoCache,
       activeCategory, categories, activeCategoryId, setActiveCategory, upsertCategory, deleteCategory,
       scores, setScore, clearScoresForCategory, seedDemoScores,
-      print, updatePrint, updateHeader, updateSigner,
+      print, updatePrint, updateHeader, updateSigner, savePrintNow,
       view, updateView, setMapInfo,
       selectedRegionId, selectRegion,
       stats, villagesOfSelected, kecamatanList,

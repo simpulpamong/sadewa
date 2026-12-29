@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   UserRound, KeyRound, Save, Shield, CheckCircle2, AlertCircle, Eye, EyeOff, Printer, Download,
-  Smartphone, Share, Link2, Loader2, XCircle, Pencil, FileSignature, PenLine, Building2, Maximize2, Info,
+  Smartphone, Share, Link2, Loader2, XCircle, Pencil, FileSignature, PenLine, Building2, Maximize2, Info, MapPinned,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/lib/api';
@@ -16,8 +16,9 @@ import { buildBeritaAcara, buildRekap, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
 import type { ReportCategory } from '@/types';
 import { cn } from '@/lib/cn';
+import { PemetaanSettingsPanel } from '@/pemetaan/components/settings/PemetaanSettingsPanel';
 
-type Tab = 'profil' | 'cetak';
+type Tab = 'profil' | 'cetak' | 'pemetaan';
 type PreviewKind = 'beritaAcara' | 'rekap';
 
 const PREVIEW_FIELDS = [
@@ -207,7 +208,7 @@ export default function Pengaturan() {
   const navigate = useNavigate();
   const params = useParams();
   const rawTab = String(params.tab || sessionStorage.getItem('sadewa-admin:pengaturan:tab') || 'profil');
-  const tab: Tab = (rawTab === 'cetak' || rawTab === 'profil') ? (rawTab as Tab) : 'profil';
+  const tab: Tab = (rawTab === 'cetak' || rawTab === 'profil' || rawTab === 'pemetaan') ? (rawTab as Tab) : 'profil';
   const setTab = (next: Tab) => {
     try { sessionStorage.setItem('sadewa-admin:pengaturan:tab', next); } catch {}
     navigate(next === 'profil' ? '/pengaturan/profil' : `/pengaturan/${next}`, { replace: true });
@@ -408,6 +409,7 @@ export default function Pengaturan() {
   const tabs: {id:Tab; label:string; icon:any}[] = [
     { id:'profil', label:'Profil & Akun', icon: UserRound },
     { id:'cetak', label:'Format Cetak & Surat', icon: Printer },
+    { id:'pemetaan', label:'Pemetaan Kerawanan', icon: MapPinned },
   ];
 
   const roleLabel = isSuper ? 'Superadmin' : `Admin${(user?.categoryScopes || []).length ? ` · ${(user?.categoryScopes || []).length} kategori` : ''}`;
@@ -637,6 +639,8 @@ export default function Pengaturan() {
           </div>
         </form>
       )}
+
+      {tab === 'pemetaan' && <PemetaanSettingsPanel />}
 
       <Modal open={profileOpen} onClose={() => !busy && setProfileOpen(false)} title="Edit Profil" icon={<Pencil className="w-4 h-4 text-blue-400" />} size="md"
         footer={<>

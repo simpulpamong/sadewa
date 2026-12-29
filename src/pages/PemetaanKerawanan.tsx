@@ -1,16 +1,13 @@
-
 /**
  * Halaman Pemetaan Kerawanan / Rekap Wilayah — terintegrasi SADEWA.
- * Menampilkan peta choropleth wilayah dan rekap jumlah laporan per wilayah
- * (kecamatan/desa) tanpa menampilkan titik lokasi laporan.
+ * Peta selalu tampil sebagai fokus utama (seperti menu Peta), dengan panel
+ * kontrol, penilaian, dan rekap wilayah di samping/bawah peta.
  */
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { Filter, Layers, RefreshCw, AlertCircle, MapPinned, BarChart3 } from 'lucide-react';
+import { Filter, RefreshCw, AlertCircle, MapPinned, BarChart3 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Dropdown, DateRangePicker } from '@/components/ui';
-import { AppProvider as PemetaanProvider } from '@/pemetaan/lib/store';
-import { ToastViewport } from '@/pemetaan/components/ui/ToastViewport';
 import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory } from '@/types';
 
@@ -193,72 +190,71 @@ function WilayahRecap({ items, kecFeatures, kelFeatures }: { items: RekapItem[];
   }, [rows]);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-blue-500" />
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Rekap per Kecamatan</h3>
-          </div>
-          <span className="text-[11px] text-slate-500">{kecRows.length} kecamatan</span>
+    <div className="flex flex-col gap-3">
+      <section className="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/30">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+          <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <BarChart3 className="h-3.5 w-3.5 text-blue-500" /> Per Kecamatan
+          </h4>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">{kecRows.length} wilayah</span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-slate-900/40 text-left">
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-12">No</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Kecamatan</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-28 text-right">Jumlah Laporan</th>
+        <div className="max-h-52 overflow-y-auto custom-scrollbar">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 z-[1] bg-slate-50 text-left dark:bg-slate-900/90">
+              <tr>
+                <th className="w-9 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">No</th>
+                <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Kecamatan</th>
+                <th className="w-20 px-3 py-2 text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">Laporan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {kecRows.length === 0 ? (
-                <tr><td colSpan={3} className="px-4 py-6 text-center text-slate-400">Belum ada data laporan.</td></tr>
+                <tr><td colSpan={3} className="px-3 py-6 text-center text-slate-400">Belum ada data laporan.</td></tr>
               ) : kecRows.map((r, i) => (
-                <tr key={r.kecamatan + i} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20">
-                  <td className="px-4 py-2.5 text-slate-500 tabular-nums">{i + 1}</td>
-                  <td className="px-4 py-2.5 font-medium text-slate-700 dark:text-slate-200">{r.kecamatan}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-blue-600 dark:text-blue-400 tabular-nums">{r.total}</td>
+                <tr key={r.kecamatan + i} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                  <td className="px-3 py-2 tabular-nums text-slate-400">{i + 1}</td>
+                  <td className="px-2 py-2 font-medium text-slate-700 dark:text-slate-200">{r.kecamatan}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-blue-600 dark:text-blue-400">{r.total}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <MapPinned className="h-4 w-4 text-emerald-500" />
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Rekap per Desa/Kelurahan</h3>
-          </div>
-          <span className="text-[11px] text-slate-500">{rows.length} wilayah</span>
+      <section className="overflow-hidden rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/30">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+          <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <MapPinned className="h-3.5 w-3.5 text-emerald-500" /> Per Desa/Kelurahan
+          </h4>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">{rows.length} wilayah</span>
         </div>
-        <div className="overflow-x-auto max-h-[420px] overflow-y-auto custom-scrollbar">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 z-[1]">
-              <tr className="bg-slate-50 dark:bg-slate-900/40 text-left">
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-12">No</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Kecamatan</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Desa/Kelurahan</th>
-                <th className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 w-28 text-right">Jumlah</th>
+        <div className="max-h-72 overflow-y-auto custom-scrollbar">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 z-[1] bg-slate-50 text-left dark:bg-slate-900/90">
+              <tr>
+                <th className="w-9 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">No</th>
+                <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Desa/Kelurahan</th>
+                <th className="w-20 px-3 py-2 text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">Jumlah</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {rows.length === 0 ? (
-                <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400">Belum ada data laporan.</td></tr>
+                <tr><td colSpan={3} className="px-3 py-6 text-center text-slate-400">Belum ada data laporan.</td></tr>
               ) : rows.map((r, i) => (
-                <tr key={`${r.kecamatan}-${r.desa}-${i}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/20">
-                  <td className="px-4 py-2.5 text-slate-500 tabular-nums">{i + 1}</td>
-                  <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200">{r.kecamatan}</td>
-                  <td className="px-4 py-2.5 font-medium text-slate-700 dark:text-slate-200">{r.desa}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">{r.total}</td>
+                <tr key={`${r.kecamatan}-${r.desa}-${i}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                  <td className="px-3 py-2 tabular-nums text-slate-400">{i + 1}</td>
+                  <td className="px-2 py-2">
+                    <div className="font-medium text-slate-700 dark:text-slate-200">{r.desa}</div>
+                    <div className="mt-0.5 text-[10px] text-slate-400">Kec. {r.kecamatan}</div>
+                  </td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{r.total}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -297,77 +293,88 @@ function PemetaanContent() {
     }),
   [items, catId, subId, range, isSuper, userScopes]);
 
-  const visibleSubs = subs.filter(s => !catId || s.categoryId === catId);
-  const catOpts = useMemo(() => (isSuper ? [{ value: '', label: 'Semua kategori' }] : []).concat(cats.map(c => ({ value: c.id, label: c.name }))), [cats, isSuper]);
-  const subOpts = useMemo(() => [{ value: '', label: 'Semua subkategori' }].concat(visibleSubs.map(s => ({ value: s.id, label: s.name }))), [visibleSubs]);
+  const scopedCats = useMemo(
+    () => (isSuper || !userScopes.length ? cats : cats.filter(c => userScopes.includes(c.id))),
+    [cats, isSuper, userScopes],
+  );
+  const visibleSubs = useMemo(
+    () => subs.filter(s => (!catId || s.categoryId === catId) && (isSuper || !userScopes.length || userScopes.includes(s.categoryId))),
+    [subs, catId, isSuper, userScopes],
+  );
+  const catOpts = useMemo(
+    () => [{ value: '', label: 'Semua kategori' }].concat(scopedCats.map(c => ({ value: c.id, label: c.name }))),
+    [scopedCats],
+  );
+  const subOpts = useMemo(
+    () => [{ value: '', label: 'Semua subkategori' }].concat(visibleSubs.map(s => ({ value: s.id, label: s.name }))),
+    [visibleSubs],
+  );
+  const scopeNames = useMemo(
+    () => userScopes.map(id => cats.find(c => c.id === id)?.name || id).filter(Boolean),
+    [userScopes, cats],
+  );
 
-  return (
-    <div className="space-y-4">
-
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] shadow-sm overflow-hidden">
-        <div className="flex w-full items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-slate-800">
-          <span className="inline-flex items-center gap-2">
-            <Layers className="h-4 w-4 text-blue-500" />
-            Filter Rekap Wilayah
-            <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-semibold text-blue-600 dark:text-blue-300">
-              {filtered.length} laporan
-            </span>
-          </span>
-          <button type="button" onClick={() => void refresh()} disabled={loading}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition" title="Muat ulang">
-            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-          </button>
-        </div>
-        <div className="px-4 pb-3.5 pt-2.5">
-          <div className="flex flex-wrap gap-x-3 gap-y-2 items-end">
-            <Filter className="h-3.5 w-3.5 text-slate-400 mb-1.5 shrink-0" />
-            <div className="block w-full sm:w-auto">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Kategori</span>
-              <div className="mt-0.5 w-full sm:min-w-[160px]">
-                <Dropdown value={catId} onChange={v => { setCatId(v); setSubId(''); }} options={catOpts} />
-              </div>
-            </div>
-            <div className="block w-full sm:w-auto">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Subkategori</span>
-              <div className="mt-0.5 w-full sm:min-w-[180px]">
-                <Dropdown value={subId} onChange={setSubId} options={subOpts} />
-              </div>
-            </div>
-            <div className="block w-full sm:w-auto">
-              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Rentang Tanggal</span>
-              <div className="mt-0.5"><DateRangePicker start={range.start} end={range.end} onChange={setRange} /></div>
-            </div>
+  const header = (
+    <header className="shrink-0 space-y-2">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+        <Filter className="mb-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+        <div className="block w-full sm:w-auto">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Kategori</span>
+          <div className="mt-0.5 w-full sm:min-w-[160px]">
+            <Dropdown value={catId} onChange={v => { setCatId(v); setSubId(''); }} options={catOpts} />
           </div>
-          {!isSuper && userScopes.length > 0 && (
-            <div className="mt-2">
-              <span className="inline-flex items-center rounded-full border border-blue-200/80 dark:border-blue-900/40 bg-blue-50 dark:bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
-                Admin {userScopes.map(id => cats.find(c => c.id === id)?.name || id).filter(Boolean).join(', ')}
-              </span>
-            </div>
-          )}
-          {err && (
-            <div className="mt-2 flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />{err}
-            </div>
-          )}
+        </div>
+        <div className="block w-full sm:w-auto">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Subkategori</span>
+          <div className="mt-0.5 w-full sm:min-w-[180px]">
+            <Dropdown value={subId} onChange={setSubId} options={subOpts} />
+          </div>
+        </div>
+        <div className="block w-full sm:w-auto">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Rentang Tanggal</span>
+          <div className="mt-0.5"><DateRangePicker start={range.start} end={range.end} onChange={setRange} /></div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={loading}
+          title="Muat ulang data laporan"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} /> Muat
+        </button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {!isSuper ? (
+            <span className="inline-flex items-center rounded-full border border-blue-200/80 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 dark:border-blue-900/40 dark:bg-blue-500/10 dark:text-blue-300">
+              Admin {scopeNames.join(', ') || '—'}
+            </span>
+          ) : null}
+          <div className="text-xs">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">{filtered.length}</span>{' '}
+            <span className="text-slate-500">laporan</span>
+          </div>
         </div>
       </div>
+      {err && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />{err}
+        </div>
+      )}
+    </header>
+  );
 
-      <WilayahRecap items={filtered} kecFeatures={kecFeatures} kelFeatures={kelFeatures} />
-
-      <Suspense fallback={<div className="flex h-[72vh] min-h-[440px] items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">Memuat peta wilayah…</div>}>
-        <PemetaanDashboard reportPoints={[]} loading={false} />
-      </Suspense>
-    </div>
+  return (
+    <Suspense fallback={<div className="flex h-[calc(100dvh-220px)] min-h-[420px] items-center justify-center rounded-2xl border border-slate-200 bg-white text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0F172A]">Memuat peta wilayah…</div>}>
+      <PemetaanDashboard
+        reportPoints={[]}
+        loading={false}
+        header={header}
+        recap={<WilayahRecap items={filtered} kecFeatures={kecFeatures} kelFeatures={kelFeatures} />}
+      />
+    </Suspense>
   );
 }
 
 export default function PemetaanKerawanan() {
-  const { token } = useAuth();
-  return (
-    <PemetaanProvider token={token}>
-      <PemetaanContent />
-      <ToastViewport />
-    </PemetaanProvider>
-  );
+  return <PemetaanContent />;
 }

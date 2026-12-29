@@ -6,42 +6,13 @@
  */
 
 import { useEffect, useState } from 'react';
-import {
-  Building2,
-  Car,
-  CloudRain,
-  Droplets,
-  Factory,
-  Flame,
-  Landmark,
-  Map as MapIcon,
-  Mountain,
-  ShieldAlert,
-  TriangleAlert,
-  Trash2,
-  Zap,
-  type LucideIcon,
-} from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 
 import { Button, Field, Modal, TextInput } from '@/pemetaan/components/ui';
+import { CATEGORY_ICON_COMPONENTS } from '@/pemetaan/components/categoryIcons';
 import { CATEGORY_ICONS, makeCategoryDefaults } from '@/pemetaan/lib/defaults';
 import { useApp } from '@/pemetaan/lib/store';
 import type { RiskCategory } from '@/pemetaan/lib/types';
-
-const CATEGORY_ICON_COMPONENTS: Record<string, LucideIcon> = {
-  Flame,
-  CloudRain,
-  Mountain,
-  Droplets,
-  Car,
-  Zap,
-  TriangleAlert,
-  Factory,
-  Building2,
-  Landmark,
-  Map: MapIcon,
-  ShieldAlert,
-};
 
 export function CategoryDialog({
   open,
@@ -88,7 +59,7 @@ export function CategoryDialog({
       open={open}
       onClose={onClose}
       title={editingId ? 'Edit Kategori Peta' : 'Kategori Peta Baru'}
-      description="Satu kategori = satu tema peta dengan skala warna dan label_rentang tersendiri."
+      description="Satu kategori peta memiliki tema warna dan label rentang tersendiri."
       width="max-w-lg"
       footer={
         <>
@@ -129,7 +100,7 @@ export function CategoryDialog({
         <Field label="Ikon">
           <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Pilih ikon kategori">
             {CATEGORY_ICONS.map((icon) => {
-              const Icon = CATEGORY_ICON_COMPONENTS[icon] ?? MapIcon;
+              const Icon = CATEGORY_ICON_COMPONENTS[icon] ?? CATEGORY_ICON_COMPONENTS.Map;
               const active = draft.icon === icon;
               return (
                 <button
@@ -141,8 +112,8 @@ export function CategoryDialog({
                   onClick={() => setDraft({ ...draft, icon })}
                   className={`flex h-10 items-center justify-center rounded-lg border transition ${
                     active
-                      ? 'border-brand-500 bg-brand-50 text-brand-700 ring-2 ring-brand-500/20'
-                      : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50'
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-500/20 dark:bg-blue-500/15 dark:text-blue-300'
+                      : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800'
                   }`}
                 >
                   <Icon size={18} strokeWidth={2} />
@@ -199,13 +170,12 @@ export function CategoryDialog({
             ))}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-            Label rentang menentukan dekorasi legenda kop pada lembar cetak (contoh bawaan:
-            “Tidak rawan, Rendah, Sedang, Tinggi, sangat rawan” untuk tema kartografis pemerintahan).
+            Label rentang tampil pada legenda peta dan lembar cetak sesuai urutan skor 1 sampai 5.
           </p>
         </div>
 
-        <div className="rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500 sm:col-span-2">
-          <span className="font-semibold text-slate-600">Pratayang skala:</span>
+        <div className="rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500 dark:bg-slate-900/40 dark:text-slate-400 sm:col-span-2">
+          <span className="font-semibold text-slate-600 dark:text-slate-300">Pratinjau skala:</span>
           <div className="mt-1.5 flex gap-1">
             {[1, 2, 3, 4, 5].map((s) => (
               <span
@@ -217,7 +187,7 @@ export function CategoryDialog({
               </span>
             ))}
             <span
-              className="flex h-7 flex-1 items-center justify-center rounded-md border border-dashed border-slate-300 text-[10px] font-bold text-slate-500"
+              className="flex h-7 flex-1 items-center justify-center rounded-md border border-dashed border-slate-300 text-[10px] font-bold text-slate-500 dark:border-slate-600 dark:text-slate-300"
               style={{ background: draft.noDataColor + '55' }}
             >
               NODATA

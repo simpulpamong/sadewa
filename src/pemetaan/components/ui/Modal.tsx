@@ -86,20 +86,20 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={clsx(
-          'relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)]',
+          'relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)] dark:border-slate-700/80 dark:bg-[#0F172A]',
           'animate-fade-rise',
           width,
         )}
       >
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#0F172A]">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-[15px] font-semibold text-slate-900">{title}</h2>
-            {description ? <p id={descriptionId} className="mt-1 text-xs leading-relaxed text-slate-500">{description}</p> : null}
+            <h2 id={titleId} className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+            {description ? <p id={descriptionId} className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{description}</p> : null}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"
+            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             aria-label="Tutup"
           >
             <X size={17} />
@@ -107,7 +107,7 @@ export function Modal({
         </header>
         <ScrollArea className="min-h-0 flex-1 px-4 py-3.5">{children}</ScrollArea>
         {footer ? (
-          <footer className="modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-4 py-3">
+          <footer className="modal-footer flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/50">
             {footer}
           </footer>
         ) : null}
