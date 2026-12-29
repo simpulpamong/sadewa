@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, ChevronDown, X } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
 function pad2(n: number) { return String(n).padStart(2, '0'); }
@@ -217,11 +217,10 @@ export function TimePicker({ value, onChange, disabled = false, className = '', 
         {hasValue && !disabled ? (
           <span role="button" tabIndex={-1} aria-label="Kosongkan jam"
             onClick={(e) => { e.stopPropagation(); onChange(''); }}
-            className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700">
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700">
             <X className="h-3.5 w-3.5" />
           </span>
         ) : null}
-        <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
       </button>
       {menu}
     </div>
