@@ -9,7 +9,6 @@
 
 import { Download, FileDown, Loader2, Printer, Settings } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 import { Button, Modal, ProgressBar } from '@/pemetaan/components/ui';
 import { baseLayerOption } from '@/pemetaan/lib/defaults';
@@ -31,10 +30,9 @@ import { useApp } from '@/pemetaan/lib/store';
 import { authHeaders, useAuth } from '@/context/AuthContext';
 import type { PrintConfig, RegionFeature } from '@/pemetaan/lib/types';
 
-export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function PrintDialog({ open, onClose, onOpenSettings }: { open: boolean; onClose: () => void; onOpenSettings: () => void }) {
   const app = useApp();
   const { token } = useAuth();
-  const navigate = useNavigate();
   const [progress, setProgress] = useState<{ frac: number; label: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -256,10 +254,10 @@ export function PrintDialog({ open, onClose }: { open: boolean; onClose: () => v
             <button
               type="button"
               disabled={busy}
-              onClick={() => { onClose(); navigate('/pengaturan/pemetaan'); }}
+              onClick={() => { onClose(); onOpenSettings(); }}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300"
             >
-              <Settings size={12} /> Ubah di Pengaturan
+              <Settings size={12} /> Ubah Pengaturan
             </button>
           </div>
 

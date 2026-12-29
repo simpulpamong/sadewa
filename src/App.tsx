@@ -1,5 +1,5 @@
 import React, { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DialogProvider } from './components/ui';
 import Login from './pages/Login';
@@ -75,9 +75,8 @@ function Splash({ label = 'Memuat workspace…' }: { label?: string }) {
 
 function PemetaanLayout() {
   const { token } = useAuth();
-  const location = useLocation();
   return (
-    <PemetaanProvider token={token} warmFullGeometry={location.pathname.startsWith('/pemetaan')}>
+    <PemetaanProvider token={token} warmFullGeometry>
       <Outlet />
       <ToastViewport />
     </PemetaanProvider>
@@ -100,10 +99,10 @@ function RoutesInner() {
         <Route path="peta" element={<PetaLaporan />} />
         <Route element={<PemetaanLayout />}>
           <Route path="pemetaan" element={<PemetaanKerawanan />} />
-          <Route path="pengaturan" element={<Pengaturan />} />
-          <Route path="pengaturan/:tab" element={<Pengaturan />} />
         </Route>
         <Route path="kategori" element={<KategoriFolder />} />
+        <Route path="pengaturan" element={<Pengaturan />} />
+        <Route path="pengaturan/:tab" element={<Pengaturan />} />
         <Route path="kategori/:tab" element={<KategoriFolder />} />
         <Route path="format" element={<FormatParser />} />
         <Route path="drive" element={<Drive />} />

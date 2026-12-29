@@ -3,7 +3,7 @@
 /**
  * Dashboard Pemetaan — peta selalu terlihat sebagai fokus utama, dengan panel
  * kontrol bertab di samping (desktop) atau di bawah peta (mobile).
- * Seluruh pengaturan cetak dikelola di Pengaturan › Pemetaan Kerawanan.
+ * Pengaturan cetak dibuka dari modal Pengaturan di menu ini.
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
@@ -11,6 +11,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import { CategoryDialog } from './CategoryDialog';
 import { PrintDialog } from './PrintDialog';
+import { PemetaanSettingsDialog } from '@/pemetaan/components/settings/PemetaanSettingsDialog';
 import { RegionInspector } from './RegionInspector';
 import { Sidebar } from './Sidebar';
 import { MapClient } from '@/pemetaan/components/map/MapClient';
@@ -33,6 +34,7 @@ export function Dashboard({
   const location = useLocation();
   const navigate = useNavigate();
   const [printOpen, setPrintOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [categoryEditingId, setCategoryEditingId] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
 
@@ -68,7 +70,7 @@ export function Dashboard({
           <Sidebar
             recap={recap}
             onOpenPrint={() => setPrintOpen(true)}
-            onOpenSettings={() => navigate('/pengaturan/pemetaan')}
+            onOpenSettings={() => setSettingsOpen(true)}
             onOpenCategoryEditor={(id) => {
               setCategoryEditingId(id);
               setCategoryOpen(true);
@@ -77,7 +79,8 @@ export function Dashboard({
         </div>
       )}
 
-      <PrintDialog open={printOpen} onClose={() => setPrintOpen(false)} />
+      <PrintDialog open={printOpen} onClose={() => setPrintOpen(false)} onOpenSettings={() => { setPrintOpen(false); setSettingsOpen(true); }} />
+      <PemetaanSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onOpenPrint={() => setPrintOpen(true)} />
       <CategoryDialog open={categoryOpen} onClose={() => setCategoryOpen(false)} editingId={categoryEditingId} />
     </div>
   );
