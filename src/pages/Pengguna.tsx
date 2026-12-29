@@ -30,8 +30,37 @@ type U = {
   role: Role;
   categoryScopes?: string[];
   active?: boolean;
-  createdAt?: number;
+  createdAt?: number | string | { seconds?: number; _seconds?: number; milliseconds?: number; _milliseconds?: number; toDate?: () => Date; toMillis?: () => number } | null;
 };
+
+function toDateMs(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? (v < 1e12 ? Math.round(v * 1000) : Math.round(v)) : null;
+  if (typeof v === 'string') {
+    const n = Number(v);
+    if (Number.isFinite(n) && v.trim() !== '') return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+    const p = Date.parse(v);
+    return Number.isNaN(p) ? null : p;
+  }
+  if (typeof v === 'object') {
+    const o = v as any;
+    if (typeof o.toMillis === 'function') { const ms = o.toMillis(); return Number.isFinite(ms) ? ms : null; }
+    if (typeof o.toDate === 'function') { const d = o.toDate(); return d instanceof Date && !Number.isNaN(d.getTime()) ? d.getTime() : null; }
+    const sec = typeof o.seconds === 'number' ? o.seconds : (typeof o._seconds === 'number' ? o._seconds : null);
+    if (sec !== null) return Math.round(sec * 1000);
+    const ms = typeof o.milliseconds === 'number' ? o.milliseconds : (typeof o._milliseconds === 'number' ? o._milliseconds : null);
+    if (ms !== null) return ms < 1e12 ? Math.round(ms * 1000) : Math.round(ms);
+  }
+  return null;
+}
+
+function formatCreatedAt(v: unknown): string {
+  const ms = toDateMs(v);
+  if (!ms) return '';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 const emptyForm = {
   username: '',
@@ -154,7 +183,7 @@ export default function Pengguna({ embedded = false }: { embedded?: boolean }) {
       );
     }
     list.sort((a, b) => {
-      if (sortBy === 'createdAt') return (b.createdAt || 0) - (a.createdAt || 0);
+      if (sortBy === 'createdAt') return (toDateMs(b.createdAt) || 0) - (toDateMs(a.createdAt) || 0);
       if (sortBy === 'role') return a.role.localeCompare(b.role);
       return a.username.localeCompare(b.username, 'id');
     });
@@ -393,7 +422,7 @@ export default function Pengguna({ embedded = false }: { embedded?: boolean }) {
                         </span>
                       )}
                       {u.role === 'superadmin' && <span className="text-slate-400">· Akses penuh</span>}
-                      {u.createdAt && <span className="text-slate-400">· Dibuat {new Date(u.createdAt).toLocaleDateString('id-ID')}</span>}
+                      {formatCreatedAt(u.createdAt) && <span className="text-slate-400">· Dibuat {formatCreatedAt(u.createdAt)}</span>}
                     </div>
                   </div>
                 </div>

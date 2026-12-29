@@ -53,6 +53,20 @@ for (const p of [
   '/data/SiproGo/sadewa/.env',
 ]) loadEnvFile(p);
 
+
+function timestampMs(v: any): number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? (v < 1e12 ? Math.round(v * 1000) : Math.round(v)) : null;
+  if (typeof v === 'string') { const n = Number(v); if (Number.isFinite(n) && v.trim() !== '') return n < 1e12 ? Math.round(n * 1000) : Math.round(n); const p = Date.parse(v); return Number.isNaN(p) ? null : p; }
+  if (typeof v?.toMillis === 'function') { const ms = v.toMillis(); return Number.isFinite(ms) ? ms : null; }
+  if (typeof v?.toDate === 'function') { const d = v.toDate(); return d instanceof Date && !Number.isNaN(d.getTime()) ? d.getTime() : null; }
+  const sec = typeof v.seconds === 'number' ? v.seconds : (typeof v._seconds === 'number' ? v._seconds : null);
+  if (sec !== null) return Math.round(sec * 1000);
+  const ms = typeof v.milliseconds === 'number' ? v.milliseconds : (typeof v._milliseconds === 'number' ? v._milliseconds : null);
+  if (ms !== null) return ms < 1e12 ? Math.round(ms * 1000) : Math.round(ms);
+  return null;
+}
+
 type Role = 'superadmin' | 'admin';
 interface Session { userId: string; username: string; role: Role; categoryScopes: string[]; exp: number }
 const sessions = new Map<string, Session>(); // cache lokal (cepat, fallback instance); sumber kebenaran = Firestore admin_sessions
@@ -521,7 +535,10 @@ async function createApp(): Promise<express.Express> {
   // Users (superadmin)
   app.get('/api/admin/users', auth, superOnly, async (_req, res) => {
     const db = getDb(); const s = await db.collection('admin_users').orderBy('username').get();
-    res.json({ success: true, items: s.docs.map(d => { const { passwordHash: _passwordHash, ...u } = d.data() as any; return { id: d.id, ...u }; }) });
+    res.json({ success: true, items: s.docs.map(d => {
+      const { passwordHash: _passwordHash, ...u } = d.data() as any;
+      return { id: d.id, ...u, createdAt: timestampMs(u.createdAt), updatedAt: timestampMs(u.updatedAt) };
+    }) });
   });
   app.post('/api/admin/users', auth, superOnly, async (req, res) => {
     try {
