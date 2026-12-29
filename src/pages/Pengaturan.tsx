@@ -14,6 +14,7 @@ import {
 } from '@/lib/printSettings';
 import { buildBeritaAcara, buildRekap, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
+import { PrintPaperPreview } from '@/components/PrintPaperPreview';
 import type { ReportCategory } from '@/types';
 import { cn } from '@/lib/cn';
 import { PemetaanSettingsPanel } from '@/pemetaan/components/settings/PemetaanSettingsPanel';
@@ -616,15 +617,20 @@ export default function Pengaturan() {
                       </button>
                     ))}
                   </div>
-                  <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/40 overflow-hidden">
-                    <iframe title="Pratinjau dokumen cetak" srcDoc={previewDoc.html} className="block w-full bg-white h-[340px] sm:h-[420px] xl:h-[540px]" />
+                  <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/40 overflow-auto p-3 sm:p-4">
+                    <PrintPaperPreview
+                      html={previewDoc.html}
+                      paper="A4"
+                      orientation={previewKind === 'rekap' ? 'landscape' : 'portrait'}
+                      maxHeight={560}
+                    />
                     {printLoading && (
                       <div className="absolute inset-0 grid place-items-center bg-white/80 dark:bg-slate-950/70">
                         <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Memuat pratinjau…</span>
                       </div>
                     )}
                   </div>
-                  <p className="text-[11px] leading-relaxed text-slate-500">Pratinjau memakai data contoh. Perubahan langsung terlihat tanpa perlu menyimpan.</p>
+                  <p className="text-[11px] leading-relaxed text-slate-500">Pratinjau menampilkan rasio kertas nyata (A4) yang diperkecil. Font, margin, dan tabel mengikuti hasil cetak.</p>
                 </div>
               </Card>
             </div>

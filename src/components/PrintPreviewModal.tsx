@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Printer, FileText } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { Dropdown } from '@/components/ui';
 import { printDocumentHtml, type Orientation, type PaperSize, type PrintOptions } from '@/lib/cetak';
+import { PrintPaperPreview } from '@/components/PrintPaperPreview';
 
 export type PrintDoc = { title: string; html: string; orientation?: Orientation };
 
@@ -14,22 +15,10 @@ export function PrintPreviewModal({ open, onClose, build, defaultOrientation = '
 }) {
   const [paper, setPaper] = useState<PaperSize>('A4');
   const [orientation, setOrientation] = useState<Orientation>(defaultOrientation);
-  const frameRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => { if (open) setOrientation(defaultOrientation); }, [open, defaultOrientation]);
 
   const doc = useMemo(() => (open ? build({ paper, orientation }) : null), [open, build, paper, orientation]);
-
-  useEffect(() => {
-    if (!doc || !frameRef.current) return;
-    const fr = frameRef.current;
-    const id = setTimeout(() => {
-      const d = fr.contentDocument; if (!d) return;
-      d.open(); d.write(doc.html); d.close();
-    }, 30);
-    return () => clearTimeout(id);
-  }, [doc]);
-
   const onPrint = () => { if (doc) printDocumentHtml(doc.html); };
 
   return (
@@ -48,8 +37,12 @@ export function PrintPreviewModal({ open, onClose, build, defaultOrientation = '
           </label>
           {!doc && <span className="text-xs text-slate-500 flex items-center gap-1"><FileText className="w-3.5 h-3.5"/>Tidak ada dokumen.</span>}
         </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/40 overflow-hidden">
-          <iframe ref={frameRef} title="Pratinjau cetak" className="w-full bg-white" style={{ height: '62vh', minHeight: 360 }} />
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/40 overflow-auto p-3 sm:p-4">
+          {doc ? (
+            <PrintPaperPreview html={doc.html} paper={paper} orientation={orientation} maxHeight={typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.62) : 620} />
+          ) : (
+            <div className="grid min-h-[320px] place-items-center text-sm text-slate-500">Tidak ada dokumen.</div>
+          )}
         </div>
       </div>
     </Modal>
