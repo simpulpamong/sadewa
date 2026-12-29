@@ -24,7 +24,8 @@ function cacheKey(path: string, init?: RequestInit) {
   return `${who}|${path}`;
 }
 
-function invalidatePrefix(prefix: string) {
+/** Dipakai juga oleh pengiriman lewat engine/transfer, yang tidak melewati `api`. */
+export function invalidatePrefix(prefix: string) {
   for (const k of Array.from(MEM.keys())) {
     if (k.includes(prefix)) MEM.delete(k);
   }

@@ -2,8 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
-import { handleSadewaAction } from './ingest/sadewaRoutes';
-import { handleDraftsGet, handleDraftsPost } from './ingest/draftsRoutes';
 import {
   handleDriveConfig,
   handleDriveList,
@@ -20,15 +18,20 @@ import {
   handleDriveStorage,
   handleDriveEmptyTrash,
   handleDriveFindEmptyFolders,
-} from './ingest/driveRoutes';
+} from './driveRoutes';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
 import { handleExportPdf } from './exportPdf';
-import { withDriveFallback, withSheetsFallback } from './ingest/googleAuth';
+import { handleDraftAction, listDrafts } from '../engine/server/drafts';
+import { resolveSubcategory } from '../engine/server/dynamicConfig';
+import { getFirestore as getDb } from '../engine/server/firebase';
+import { getMainFolderId, withDriveFallback, withSheetsFallback } from '../engine/server/googleAuth';
+import { ApiError, checkRateLimit, ok, route, str } from '../engine/server/http';
+import { prepareSubmission, submitReport, uploadPhoto } from '../engine/server/submitCore';
+import { registerReportRoutes } from './reports';
 
-// Load env: admin .env → sibling SADEWA .env → /data/SiproGo/sadewa/.env (shared, sama dengan SADEWA)
+// Env lokal: .env admin, lalu .env SADEWA di folder sebelah. Di Vercel env sudah tersedia.
 function loadEnvFile(p: string) {
   try {
     if (!fs.existsSync(p)) return;
@@ -42,17 +45,7 @@ function loadEnvFile(p: string) {
     }
   } catch {}
 }
-const here = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
-for (const p of [
-  path.resolve(process.cwd(), '.env'),
-  path.resolve(process.cwd(), '../sadewa/.env'),
-  path.resolve(here, '../../../sadewa/.env'),
-  path.resolve(here, '../../sadewa/.env'),
-  '/data/Sadewa/sadewa/.env',
-  '/data/Sadewa/sadewa-vite/.env',
-  '/data/SiproGo/sadewa/.env',
-]) loadEnvFile(p);
-
+for (const p of ['.env', '../laporsadewa/.env']) loadEnvFile(path.resolve(process.cwd(), p));
 
 function timestampMs(v: any): number | null {
   if (v === null || v === undefined) return null;
@@ -140,131 +133,6 @@ setInterval(() => {
   for (const [k, at] of sessionCacheAt) if (!sessions.has(k) || (at || 0) < now - SESSION_TTL) dropSessionCache(k);
   for (const [k, a] of loginAttempts) if (now - a.last > LOGIN_WINDOW_MS && a.lockUntil < now) loginAttempts.delete(k);
 }, 5 * 60 * 1000).unref?.();
-
-function parseServiceAccount(rawInput: string) {
-  let raw = String(rawInput || '').trim();
-  if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT kosong.');
-  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) raw = raw.slice(1, -1).trim();
-  // support base64-encoded JSON env (common in some deploy setups)
-  if (!raw.startsWith('{')) {
-    try {
-      const decoded = Buffer.from(raw, 'base64').toString('utf8').trim();
-      if (decoded.startsWith('{')) raw = decoded;
-    } catch {}
-  }
-  let sa: any;
-  try { sa = JSON.parse(raw); } catch {
-    // tolerate envs that store literal newlines/escaped sequences oddly or double-encoded
-    try {
-      const unwrapped = JSON.parse(raw.replace(/\r\n/g, '\n'));
-      sa = typeof unwrapped === 'string' ? JSON.parse(unwrapped) : unwrapped;
-    } catch {
-      throw new Error('FIREBASE_SERVICE_ACCOUNT bukan JSON valid.');
-    }
-  }
-  if (sa?.private_key && typeof sa.private_key === 'string') {
-    sa.private_key = sa.private_key.replace(/\\n/g, '\n').replace(/\r/g, '');
-  }
-  if (!sa?.project_id || !sa?.client_email || !sa?.private_key) {
-    throw new Error('FIREBASE_SERVICE_ACCOUNT tidak lengkap (butuh project_id, client_email, private_key).');
-  }
-  return sa;
-}
-
-function getDb() {
-  const existing = getApps()[0];
-  if (existing) return getFirestore(existing);
-  const candidates = [process.env.FIREBASE_SERVICE_ACCOUNT, process.env.FIREBASE_SERVICE_ACCOUNT_JSON]
-    .map(v => (typeof v === 'string' ? v.trim() : ''))
-    .filter(Boolean);
-  if (!candidates.length) throw new Error('FIREBASE_SERVICE_ACCOUNT atau FIREBASE_SERVICE_ACCOUNT_JSON belum dikonfigurasi pada server.');
-  let last: unknown;
-  for (const raw of candidates) {
-    try {
-      const sa = parseServiceAccount(raw);
-      const app = initializeApp({ credential: cert(sa) });
-      return getFirestore(app);
-    } catch (e) { last = e; }
-  }
-  throw last instanceof Error ? last : new Error('FIREBASE_SERVICE_ACCOUNT bukan JSON valid.');
-}
-
-async function bestEffortDriveTrash(fileIds: string[], folderId?: string, trashed = true) {
-  const ids = Array.from(new Set([...(fileIds || []), folderId || ''].map(s => String(s || '').trim()).filter(Boolean)));
-  if (!ids.length) return { ok: true, skipped: true };
-  try {
-    await withDriveFallback(async (drive) => {
-      for (const id of ids) {
-        await drive.files.update({ fileId: id, requestBody: { trashed }, supportsAllDrives: true } as any).catch(() => {});
-      }
-    });
-    return { ok: true };
-  } catch (e: any) {
-    return { ok: false, message: e?.message || 'Drive update gagal' };
-  }
-}
-
-async function bestEffortDriveDelete(fileIds: string[], folderId?: string) {
-  const ids = Array.from(new Set([...(fileIds || []), folderId || ''].map(s => String(s || '').trim()).filter(Boolean)));
-  if (!ids.length) return { ok: true, skipped: true };
-  try {
-    await withDriveFallback(async (drive) => {
-      for (const id of ids) {
-        await drive.files.delete({ fileId: id, supportsAllDrives: true } as any).catch(() => {});
-      }
-    });
-    return { ok: true };
-  } catch (e: any) {
-    return { ok: false, message: e?.message || 'Drive delete gagal' };
-  }
-}
-
-function getSpreadsheetId(): string {
-  return String(process.env.GOOGLE_SHEET_ID || process.env.SPREADSHEET_ID || '').trim();
-}
-
-async function bestEffortDeleteSheetRowsByReportId(reportId: string) {
-  const spreadsheetId = getSpreadsheetId();
-  const target = String(reportId || '').trim();
-  if (!spreadsheetId || !target) return { ok: true, skipped: true };
-  try {
-    let deleted = 0;
-    await withSheetsFallback(async (sheets) => {
-      const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: 'sheets(properties(sheetId,title))' } as any);
-      const tabs = (meta.data.sheets || []).map((s: any) => ({ sheetId: Number(s?.properties?.sheetId), title: String(s?.properties?.title || '') })).filter((t: any) => Number.isFinite(t.sheetId) && t.title);
-      for (const tab of tabs) {
-        // Read header row to locate ID Laporan column.
-        const headerRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'${tab.title.replace(/'/g, "''")}'!1:1` } as any).catch(() => null);
-        const headers = Array.isArray(headerRes?.data?.values?.[0]) ? headerRes!.data!.values![0].map((v: any) => String(v || '').trim().toLowerCase()) : [];
-        const idCol = headers.findIndex((h: string) => h === 'id laporan' || h === 'id' || h === 'report id');
-        if (idCol < 0) continue;
-        const colLetter = (n: number) => { let s = ''; let x = n + 1; while (x > 0) { const m = (x - 1) % 26; s = String.fromCharCode(65 + m) + s; x = Math.floor((x - 1) / 26); } return s; };
-        const col = colLetter(idCol);
-        const valuesRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'${tab.title.replace(/'/g, "''")}'!${col}2:${col}` } as any).catch(() => null);
-        const values = Array.isArray(valuesRes?.data?.values) ? valuesRes!.data!.values! : [];
-        const rowIndexes: number[] = [];
-        for (let i = 0; i < values.length; i++) {
-          const cell = String((values[i] as any)?.[0] ?? '').trim();
-          if (cell === target) rowIndexes.push(i + 2); // 1-based row number, data starts at 2
-        }
-        if (!rowIndexes.length) continue;
-        // Delete from bottom to top to keep row numbers stable.
-        rowIndexes.sort((a, b) => b - a);
-        const requests = rowIndexes.map((rowNumber) => ({
-          deleteDimension: {
-            range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber },
-          },
-        }));
-        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } } as any);
-        deleted += rowIndexes.length;
-      }
-    });
-    return { ok: true, deleted };
-  } catch (e: any) {
-    console.warn('[sheet-delete] gagal hapus baris laporan:', target, e?.message || e);
-    return { ok: false, message: e?.message || 'Gagal menghapus baris sheet' };
-  }
-}
 
 function slugify(s: string) {
   return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || `item-${Date.now()}`;
@@ -716,7 +584,7 @@ async function createApp(): Promise<express.Express> {
     for (const k of ['spreadsheetId','driveRootFolderId','reportSheet','photoSheet','narrativeSheet','driveFolder']) if (c[k] != null) out[k] = safeStr(c[k], 160);
     return out;
   }
-  const FIELD_TYPES = ['text','time','date','datetime','number','multiline','location','photo','file','select','radio','checklist'];
+  const FIELD_TYPES = ['text','time','date','datetime','number','multiline','location','photo','file','select','radio','checklist','table'];
   function safeFormat(v: any) {
     const base = (!v || typeof v !== 'object') ? { template: '', fields: [] } : v;
     const fields: any[] = [];
@@ -740,7 +608,7 @@ async function createApp(): Promise<express.Express> {
       const helper = safeStr(raw?.helper, 240);
       if (placeholder) field.placeholder = placeholder;
       if (helper) field.helper = helper;
-      if (['select','radio','checklist'].includes(type) && options.length) field.options = options;
+      if (['select','radio','checklist','table'].includes(type) && options.length) field.options = options;
       fields.push(field);
     }
     const out: any = {
@@ -878,47 +746,40 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
   });
 
   // Input laporan & draft — native (mandiri), backend setara Sadewa, dengan auth RBAC admin.
-  async function resolveKategoriScope(kategori: string): Promise<{ categoryId: string; subcategoryId?: string } | null> {
-    const k = String(kategori || '').trim();
-    if (!k) return null;
-    try {
-      const db = getDb();
-      let snap = await db.collection('report_subcategories').where('slug', '==', k).limit(1).get();
-      if (snap.empty) { const d = await db.collection('report_subcategories').doc(k).get(); if (d.exists) snap = { empty: false, docs: [d] } as any; }
-      if (!snap.empty) {
-        const sub = snap.docs[0].data() as any;
-        return { categoryId: String(sub.categoryId || ''), subcategoryId: snap.docs[0].id };
-      }
-      let cs = await db.collection('report_categories').where('slug', '==', k).limit(1).get();
-      if (cs.empty) { const d = await db.collection('report_categories').doc(k).get(); if (d.exists) cs = { empty: false, docs: [d] } as any; }
-      if (!cs.empty) return { categoryId: cs.docs[0].id };
-    } catch {}
-    return null;
-  }
   function canAccessCategory(req: any, categoryId: string) {
     if (!categoryId) return req.session?.role === 'superadmin';
     return req.session?.role === 'superadmin' || (req.session?.categoryScopes || []).includes(categoryId);
   }
 
   app.post('/api/admin/sadewa', auth, async (req: any, res) => {
-    try {
-      const body = req.body || {};
-      const kategori = String(body?.data?.kategori || body?.kategori || '').trim();
-      if (!kategori) return res.status(400).json({ success: false, message: 'Kategori/subkategori wajib dipilih.' });
-      if (kategori) {
-        const scope = await resolveKategoriScope(kategori);
-        // Scoped admins may only submit to a real Firestore category. Never fall back to legacy/static keys.
-        if (!scope || !scope.categoryId || !canAccessCategory(req, scope.categoryId)) {
-          return res.status(403).json({ success: false, message: 'Kategori/subkategori tidak dikenali atau akses ditolak.' });
-        }
+    const { status, body } = await route(async () => {
+      const { action, data = {} } = req.body || {};
+      // Admin ber-scope hanya boleh mengirim ke kategori Firestore miliknya.
+      const { subcategory } = await resolveSubcategory(str(data?.kategori, 120));
+      if (!canAccessCategory(req, subcategory.categoryId)) throw new ApiError('Akses ke subkategori ini ditolak.', 403, 'forbidden');
+      switch (action) {
+        case 'generateReportId': checkRateLimit(req, 'sadewa:id', 30, 60_000); return ok(await prepareSubmission(data));
+        case 'uploadFoto': checkRateLimit(req, 'sadewa:upload', 90, 60_000); return ok(await uploadPhoto(data));
+        case 'submitLaporan': checkRateLimit(req, 'sadewa:submit', 20, 60_000); return ok(await submitReport(data));
+        default: throw new ApiError(`Aksi tidak dikenal: ${str(action, 30) || '(kosong)'}`, 400, 'unknown_action');
       }
-      return handleSadewaAction(req as any, res as any);
-    } catch (e: any) {
-      return res.status(500).json({ success: false, message: e?.message || 'Gagal memproses input laporan.' });
-    }
+    });
+    res.status(status).json(body);
   });
-  app.get('/api/admin/drafts', auth, async (req: any, res) => handleDraftsGet(req as any, res as any));
-  app.post('/api/admin/drafts', auth, async (req: any, res) => handleDraftsPost(req as any, res as any));
+  app.get('/api/admin/drafts', auth, async (req, res) => {
+    const { status, body } = await route(async () => {
+      checkRateLimit(req, 'drafts:get', 60, 60_000);
+      return ok({ drafts: await listDrafts(str(req.query.scope, 40) || 'sadewa') });
+    });
+    res.status(status).json(body);
+  });
+  app.post('/api/admin/drafts', auth, async (req, res) => {
+    const { status, body } = await route(async () => {
+      checkRateLimit(req, 'drafts:post', 120, 60_000);
+      return ok(await handleDraftAction(req.body || {}));
+    });
+    res.status(status).json(body);
+  });
 
   // Google Drive manager (admin) — kelola file Drive Sadewa langsung dari web admin
   app.get('/api/admin/drive/config', auth, async (req, res) => handleDriveConfig(req as any, res as any));
@@ -937,348 +798,7 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
   app.post('/api/admin/drive/delete-permanent', auth, superOnly, async (req, res) => handleDriveDeletePermanent(req as any, res as any));
   app.post('/api/admin/drive/empty-trash', auth, superOnly, async (req, res) => handleDriveEmptyTrash(req as any, res as any));
 
-  // Rekap + manajemen (edit / soft-delete ke sampah / restore / hapus permanen)
-  function canAccessDoc(req: any, doc: any) { return req.session.role === 'superadmin' || (req.session.categoryScopes || []).includes(doc.categoryId); }
-  async function purgeExpiredTrash(db: any, req: any, categoryId?: string, subcategoryId?: string) {
-    const cutoff = Date.now() - (7 * 24 * 60 * 60 * 1000);
-    let q: any = db.collection('sadewa_reports').where('deleted', '==', true);
-    if (categoryId) q = q.where('categoryId', '==', categoryId);
-    if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
-    let s: any = await q.limit(500).get().catch(() => null);
-    if (!s) {
-      // fallback: fetch and filter in memory
-      let q2: any = db.collection('sadewa_reports');
-      if (categoryId) q2 = q2.where('categoryId', '==', categoryId);
-      if (subcategoryId) q2 = q2.where('subcategoryId', '==', subcategoryId);
-      s = await q2.limit(500).get().catch(() => null);
-    }
-    const docs = s ? s.docs : [];
-    const allowed = req.session.role !== 'superadmin' ? new Set(req.session.categoryScopes || []) : null;
-    for (const d of docs) {
-      const data = d.data() as any;
-      if (data?.deleted !== true) continue;
-      if (allowed && !allowed.has(data.categoryId)) continue;
-      const deletedAt = typeof data.deletedAt?.toMillis === 'function' ? data.deletedAt.toMillis()
-        : (typeof data.deletedAt === 'number' ? data.deletedAt : (typeof data.deletedAt === 'string' ? Date.parse(data.deletedAt) : NaN));
-      const ts = Number.isFinite(deletedAt) ? deletedAt : Number(data.updatedAt || data.createdAt || 0);
-      if (!Number.isFinite(ts) || ts > cutoff) continue;
-      const fileIds = Array.isArray(data.photos) ? data.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const reportIds = Array.from(new Set([String(data.idLaporan || ''), String(data.reportId || ''), String(d.id || '')].map(v => v.trim()).filter(Boolean)));
-      await bestEffortDriveDelete(fileIds, data.folderId || '').catch(() => {});
-      for (const rid of reportIds) await bestEffortDeleteSheetRowsByReportId(rid).catch(() => {});
-      await d.ref.delete().catch(() => {});
-    }
-  }
-
-  app.get('/api/admin/rekap', auth, async (req: any, res) => {
-    try {
-      const db = getDb();
-      const { categoryId, subcategoryId, limit = '200', trash } = req.query as any;
-      const wantTrash = String(trash) === '1' || String(trash) === 'true';
-      if (req.session.role !== 'superadmin' && categoryId && !req.session.categoryScopes.includes(categoryId)) {
-        return res.status(403).json({ success: false, message: 'Tidak punya akses kategori ini.' });
-      }
-      const lim = Math.min(Number(limit)||200, 500);
-      if (wantTrash) {
-        await purgeExpiredTrash(db, req, categoryId ? String(categoryId) : undefined, subcategoryId ? String(subcategoryId) : undefined).catch((e) => console.warn('[trash] purge failed:', e?.message || e));
-      }
-      let q: any = db.collection('sadewa_reports');
-      if (categoryId) q = q.where('categoryId', '==', categoryId);
-      if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
-      // avoid composite index issues: try ordered query, fallback to in-memory sort
-      let s: any = await q.orderBy('createdAt', 'desc').limit(lim).get().catch(() => null);
-      if (!s) {
-        let q2: any = db.collection('sadewa_reports');
-        if (categoryId) q2 = q2.where('categoryId', '==', categoryId);
-        if (subcategoryId) q2 = q2.where('subcategoryId', '==', subcategoryId);
-        s = await q2.limit(lim).get().catch(() => null);
-      }
-      let items = s ? s.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [];
-      items.sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-      items = items.filter((i: any) => wantTrash ? i.deleted === true : i.deleted !== true);
-      if (req.session.role !== 'superadmin') {
-        const allowed = new Set(req.session.categoryScopes);
-        items = items.filter((i: any) => allowed.has(i.categoryId));
-      }
-      res.json({ success: true, items });
-    } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-  app.put('/api/admin/rekap/:id', auth, async (req: any, res) => {
-    try {
-      const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
-      const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
-      const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const b = req.body || {};
-      const baseAllowed = ['lokasi','tanggal','pelapor','kronologi','tindakan','keterangan','status','objek','korban','penyebab'];
-      const protectedKeys = new Set([
-        'id','reportId','idLaporan','categoryId','subcategoryId','createdAt','updatedAt',
-        'deleted','deletedAt','deletedBy','restoredAt','restoredBy','trashedAt','photos',
-        'dynamicValues','parsed','formatFields','formatVersion','rawText','waktuSubmit',
-        'folderDrive','folderId','folderUrl','lat','lng','latitude','longitude','jumlahFoto',
-      ]);
-      const safeFieldKey = (k: string) => /^[a-zA-Z][a-zA-Z0-9_]{0,59}$/.test(k);
-      const allowedKeys = new Set(baseAllowed);
-      for (const f of (Array.isArray(doc.formatFields) ? doc.formatFields : [])) {
-        if (f?.key) allowedKeys.add(String(f.key));
-      }
-      for (const k of Object.keys(doc.dynamicValues || doc.dynamic || {})) allowedKeys.add(k);
-      for (const k of Object.keys(doc.parsed?.dynamic || {})) allowedKeys.add(k);
-      for (const k of Object.keys(b)) {
-        if (safeFieldKey(k) && !protectedKeys.has(k)) allowedKeys.add(k);
-      }
-      const cleanVal = (v: any) => {
-        if (Array.isArray(v)) return v.slice(0, 100).map((x: any) => String(x ?? '').slice(0, 200)).filter(Boolean);
-        if (typeof v === 'boolean' || typeof v === 'number') return String(v);
-        return String(v ?? '').slice(0, 20000);
-      };
-      const patch: any = { updatedAt: FieldValue.serverTimestamp(), updatedBy: req.session.username };
-      // sinkronkan juga ke field parsed/dynamicValues agar rekap/format kustom tetap konsisten
-      const parsedPatch: any = { ...(doc.parsed || {}) };
-      const dynPatch: any = { ...(doc.dynamicValues || doc.dynamic || {}) };
-      for (const k of allowedKeys) {
-        if (protectedKeys.has(k) || !Object.prototype.hasOwnProperty.call(b, k)) continue;
-        const value = cleanVal(b[k]);
-        patch[k] = value;
-        parsedPatch[k] = value;
-        if (k in dynPatch || !baseAllowed.includes(k)) dynPatch[k] = value;
-      }
-      patch.parsed = parsedPatch;
-      patch.dynamicValues = dynPatch;
-      await ref.set(patch, { merge: true });
-      res.json({ success: true });
-    } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-  app.post('/api/admin/rekap/:id/trash', auth, async (req: any, res) => {
-    try {
-      const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
-      const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
-      const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const drive = await bestEffortDriveTrash(fileIds, doc.folderId || '', true);
-      await ref.set({ deleted: true, deletedAt: FieldValue.serverTimestamp(), deletedBy: req.session.username, status: 'SAMPAH' }, { merge: true });
-      res.json({ success: true, drive });
-    } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-  app.post('/api/admin/rekap/:id/restore', auth, async (req: any, res) => {
-    try {
-      const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
-      const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
-      const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const drive = await bestEffortDriveTrash(fileIds, doc.folderId || '', false);
-      await ref.set({ deleted: false, deletedAt: null, restoredAt: FieldValue.serverTimestamp(), restoredBy: req.session.username, status: 'TERSIMPAN' }, { merge: true });
-      res.json({ success: true, drive });
-    } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-  app.delete('/api/admin/rekap/:id', auth, async (req: any, res) => {
-    try {
-      if (req.session.role !== 'superadmin') return res.status(403).json({ success: false, message: 'Hapus permanen hanya dapat dilakukan oleh superadmin.' });
-      const db = getDb(); const ref = db.collection('sadewa_reports').doc(String(req.params.id));
-      const snap = await ref.get(); if (!snap.exists) return res.status(404).json({ success: false, message: 'Laporan tidak ditemukan.' });
-      const doc = snap.data() as any; if (!canAccessDoc(req, doc)) return res.status(403).json({ success: false, message: 'Akses ditolak.' });
-      const fileIds = Array.isArray(doc.photos) ? doc.photos.map((p: any) => p.fileId).filter(Boolean) : [];
-      const reportIds = Array.from(new Set([String(doc.idLaporan || ''), String(doc.reportId || ''), String(req.params.id || '')].map(v => v.trim()).filter(Boolean)));
-      const drive = await bestEffortDriveDelete(fileIds, doc.folderId || '');
-      const sheetResults = [];
-      for (const rid of reportIds) sheetResults.push(await bestEffortDeleteSheetRowsByReportId(rid));
-      await ref.delete();
-      const sheetDeleted = sheetResults.reduce((n, r: any) => n + (Number(r?.deleted) || 0), 0);
-      const sheetOk = sheetResults.length === 0 || sheetResults.every((r: any) => r?.ok !== false);
-      res.json({ success: true, drive, sheet: { ok: sheetOk, deleted: sheetDeleted } });
-    } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
-  });
-
-  // Export rekap Firestore -> Google Sheet (sekali klik, tetap bisa dibuka/diedit di Sheets)
-  app.post('/api/admin/rekap/export-sheet', auth, async (req: any, res) => {
-    try {
-      const db = getDb();
-      const b = req.body || {};
-      const { categoryId, subcategoryId, start, end, trash } = b as any;
-      const wantTrash = String(trash) === '1' || String(trash) === 'true';
-      if (req.session.role !== 'superadmin' && categoryId && !req.session.categoryScopes.includes(categoryId)) {
-        return res.status(403).json({ success: false, message: 'Tidak punya akses kategori ini.' });
-      }
-      let q: any = db.collection('sadewa_reports');
-      if (categoryId) q = q.where('categoryId', '==', categoryId);
-      if (subcategoryId) q = q.where('subcategoryId', '==', subcategoryId);
-      let s: any = await q.orderBy('createdAt', 'desc').limit(1000).get().catch(() => null);
-      if (!s) {
-        let q2: any = db.collection('sadewa_reports');
-        if (categoryId) q2 = q2.where('categoryId', '==', categoryId);
-        if (subcategoryId) q2 = q2.where('subcategoryId', '==', subcategoryId);
-        s = await q2.limit(1000).get().catch(() => null);
-      }
-      let items = s ? s.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [];
-      items.sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-      items = items.filter((i: any) => wantTrash ? i.deleted === true : i.deleted !== true);
-      if (req.session.role !== 'superadmin') {
-        const allowed = new Set(req.session.categoryScopes);
-        items = items.filter((i: any) => allowed.has(i.categoryId));
-      }
-      if (start || end) {
-        items = items.filter((it: any) => {
-          const raw = it.waktuSubmit || it.tanggal || '';
-          const ms = Date.parse(raw); if (!Number.isFinite(ms)) return true;
-          const d = new Date(ms); const day = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-          if (start && day < String(start)) return false;
-          if (end && day > String(end)) return false;
-          return true;
-        });
-      }
-
-      // Build dynamic header dari format subkategori Firestore (sumber kebenaran),
-      // bukan dari item laporan — agar header SELALU selaras dengan definisi kolom terkini.
-      // Jika subkategori berbeda-beda, gabungkan kolom-kolom dari semua sub yg terpakai.
-      const subcategoryIds: string[] = Array.from(new Set(items.map((it: any) => String(it.subcategoryId || '')).filter(Boolean)));
-      const subFormats: Map<string, Array<{ key: string; label: string }>> = new Map();
-      if (subcategoryIds.length) {
-        const db2 = getDb();
-        await Promise.all(subcategoryIds.map(async (sid) => {
-          try {
-            const snap = await db2.collection('report_subcategories').doc(sid).get();
-            if (!snap.exists) return;
-            const d = snap.data() as any;
-            if (Array.isArray(d?.format?.fields) && d.format.fields.length) {
-              subFormats.set(sid, d.format.fields.map((f: any) => ({ key: String(f.key || '').trim(), label: String(f.label || f.key || '').trim() })).filter((f: any) => f.key));
-            }
-          } catch {}
-        }));
-      }
-      // Rakit urutan kolom: gabungkan semua field format, pertahankan urutan asli, hapus duplikat
-      const dynKeys: string[] = [];
-      const dynLabels: Record<string, string> = {};
-      const tailKeys = new Set(['lokasi', 'tanggal', 'pelapor', 'kronologi', 'tindakan', 'keterangan']);
-      // Prioritaskan kolom dari subkategori filter utama
-      const orderedSubIds: string[] = subcategoryId ? [String(subcategoryId), ...subcategoryIds.filter(s => s !== String(subcategoryId))] : subcategoryIds;
-      for (const sid of orderedSubIds) {
-        const flds = subFormats.get(sid) || [];
-        for (const f of flds) {
-          if (!f.key || dynKeys.includes(f.key) || tailKeys.has(f.key.toLowerCase())) continue;
-          dynKeys.push(f.key);
-          dynLabels[f.key] = f.label || f.key;
-        }
-      }
-      // Fallback: kolom dari dynamicValues item bila belum ada di format
-      for (const it of items) {
-        const dv = it.dynamicValues && typeof it.dynamicValues === 'object' ? it.dynamicValues : (it.parsed?.dynamic && typeof it.parsed.dynamic === 'object' ? it.parsed.dynamic : null);
-        if (!dv) continue;
-        for (const k of Object.keys(dv)) {
-          if (!k || dynKeys.includes(k) || tailKeys.has(k.toLowerCase())) continue;
-          dynKeys.push(k);
-          dynLabels[k] = k;
-        }
-      }
-      const base = ['No', 'Waktu Submit', 'ID Laporan', 'Kategori', 'Subkategori'];
-      const tail = ['Lokasi', 'Tanggal', 'Pelapor', 'Kronologi', 'Tindakan', 'Keterangan', 'Latitude', 'Longitude', 'Google Maps', 'Folder Drive', 'Jumlah Foto', 'Status'];
-      const headers = [...base, ...dynKeys.map(k => dynLabels[k] || k), ...tail];
-
-      const rows = items.map((it: any, idx: number) => {
-        const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
-        const p = it?.parsed || {};
-        const getVal = (key: string) => {
-          const v = dv?.[key] ?? p?.[key] ?? it?.[key] ?? it?.[key.toLowerCase()] ?? '';
-          if (v === null || v === undefined) return '';
-          if (Array.isArray(v)) return v.join(', ');
-          if (typeof v === 'object') return JSON.stringify(v);
-          return String(v);
-        };
-        const row: (string | number)[] = [
-          idx + 1,
-          it.waktuSubmit || '',
-          it.reportId || '',
-          it.categoryName || it.categoryId || '',
-          it.subcategoryName || it.subcategoryId || '',
-        ];
-        // Kolom format dinamis — selalu dalam urutan header
-        for (const k of dynKeys) row.push(getVal(k));
-        // Kolom tetap di akhir
-        row.push(
-          it.lokasi || getVal('lokasi'),
-          it.tanggal || getVal('tanggal'),
-          it.pelapor || getVal('pelapor'),
-          it.kronologi || getVal('kronologi'),
-          it.tindakan || getVal('tindakan'),
-          it.keterangan || getVal('keterangan'),
-          it.lat ?? '',
-          it.lng ?? '',
-          it.googleMaps || '',
-          it.folderDrive || '',
-          it.jumlahFoto ?? '',
-          it.status || 'TERSIMPAN',
-        );
-        return row.map(v => (v === null || v === undefined) ? '' : (typeof v === 'number' ? v : String(v)));
-      });
-
-      const now = new Date();
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-      const title = `Rekap Sadewa ${stamp}`.slice(0, 100);
-      const result = await withSheetsFallback(async (sheets) => {
-        const created = await sheets.spreadsheets.create({ requestBody: { properties: { title }, sheets: [{ properties: { title: 'Rekap', gridProperties: { frozenRowCount: 1 } } }] } } as any);
-        const spreadsheetId = String(created.data.spreadsheetId || '');
-        const sheetId = Number(created.data.sheets?.[0]?.properties?.sheetId || 0);
-        await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Rekap!A1', valueInputOption: 'RAW', requestBody: { values: [headers, ...rows] } } as any);
-        // Format: header biru tua + bold + teks putih, auto-resize kolom, freeze row pertama
-        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [
-          {
-            repeatCell: {
-              range: { sheetId, startRowIndex: 0, endRowIndex: 1 },
-              cell: { userEnteredFormat: { backgroundColor: { red: 0.08, green: 0.24, blue: 0.42 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 }, fontSize: 10 }, horizontalAlignment: 'CENTER', verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } },
-              fields: 'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)',
-            },
-          },
-          // Baris data: warna selang-seling
-          ...(rows.length > 0 ? [{
-            addConditionalFormatRule: {
-              rule: {
-                ranges: [{ sheetId, startRowIndex: 1, endRowIndex: rows.length + 1 }],
-                booleanRule: {
-                  condition: { type: 'CUSTOM_FORMULA', values: [{ userEnteredValue: '=ISEVEN(ROW())' }] },
-                  format: { backgroundColor: { red: 0.95, green: 0.97, blue: 1 } },
-                },
-              },
-              index: 0,
-            },
-          }] : []),
-          { autoResizeDimensions: { dimensions: { sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: Math.min(headers.length, 30) } } },
-          // Update metadata sheet untuk mencatat sumber
-          { updateSheetProperties: { properties: { sheetId, title: 'Rekap', tabColor: { red: 0.08, green: 0.24, blue: 0.42 } }, fields: 'title,tabColor' } },
-        ] } } as any);
-        // Tambah sheet metadata
-        const metaValues = [
-          ['Diekspor pada', new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })],
-          ['Filter Kategori', (categoryId as string) || 'Semua'],
-          ['Filter Subkategori', (subcategoryId as string) || 'Semua'],
-          ['Rentang Tanggal', [(start as string) || '', (end as string) || ''].filter(Boolean).join(' – ') || 'Semua'],
-          ['Total Baris Data', rows.length],
-          ['Total Kolom Format', dynKeys.length],
-          ['Kolom Format', dynKeys.map(k => `${dynLabels[k] || k} (key: ${k})`).join(', ')],
-          ['Sumber', 'SADEWA Admin – Satpol PP Kabupaten Ponorogo'],
-        ];
-        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [{ addSheet: { properties: { title: 'Info Ekspor', tabColor: { red: 0.5, green: 0.5, blue: 0.5 }, gridProperties: { rowCount: 20, columnCount: 2 } } } }] } } as any);
-        const sheet2 = (await sheets.spreadsheets.get({ spreadsheetId } as any)).data.sheets?.find((s: any) => s.properties?.title === 'Info Ekspor');
-        const sheet2Id = sheet2?.properties?.sheetId;
-        if (sheet2Id != null) {
-          await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Info Ekspor!A1', valueInputOption: 'RAW', requestBody: { values: metaValues } } as any);
-          await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [{ autoResizeDimensions: { dimensions: { sheetId: sheet2Id, dimension: 'COLUMNS', startIndex: 0, endIndex: 2 } } }] } } as any);
-        }
-        return { spreadsheetId, spreadsheetUrl: created.data.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}` };
-      });
-      res.json({ success: true, ...result, total: items.length, title });
-    } catch (e: any) { res.status(500).json({ success: false, message: e?.message || 'Gagal ekspor ke Google Sheet.' }); }
-  });
-
-  // Konfigurasi Drive (untuk menu iframe Drive di admin)
-  app.get('/api/admin/drive-config', auth, (_req, res) => {
-    const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.SADEWA_DRIVE_FOLDER_ID || '';
-    const folderUrl = folderId ? `https://drive.google.com/drive/folders/${folderId}` : (process.env.DRIVE_FOLDER_URL || '');
-    const embedUrl = folderUrl ? folderUrl.replace(/\/view.*$/, '') : '';
-    res.json({ success: true, folderId, folderUrl, embedUrl, note: 'Kelola file via tampilan Drive. Untuk embed penuh pastikan izin berbagi folder sesuai kebijakan organisasi.' });
-  });
+  registerReportRoutes(app, auth, superOnly);
 
   // Bootstrap default categories/subcategories (superadmin). Data default DI-HARDCODE di sini
   // sengaja hanya sebagai SEED ke Firestore (sumber kebenaran runtime = Firestore), bukan dipakai app.
@@ -1508,46 +1028,22 @@ Yang melaporkan
     } catch (e: any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
-  // --- Google clients (Drive/Sheets). Prioritaskan OAuth untuk provisioning; fallback service account. ---
-  async function getGoogleClients() {
-    let google: any;
-    try { google = (await import('googleapis')).google; } catch {}
-    if (!google) {
-      try { const { createRequire } = await import('module'); const req = createRequire(path.resolve(process.cwd(), '../sadewa/package.json')); google = req('googleapis').google; } catch {}
-    }
-    if (!google) {
-      try { const { createRequire } = await import('module'); const req = createRequire('/data/Sadewa/sadewa/package.json'); google = req('googleapis').google; } catch {}
-    }
-    if (!google) {
-      try { const { createRequire } = await import('module'); const req = createRequire('/data/SiproGo/sadewa/package.json'); google = req('googleapis').google; } catch {}
-    }
-    if (!google) throw new Error('googleapis tidak tersedia. Pasang dependensi googleapis (npm i googleapis).');
-    const clientId = process.env.GOOGLE_CLIENT_ID; const clientSecret = process.env.GOOGLE_CLIENT_SECRET; const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
-    const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
-    let auth: any = null;
-    if (clientId && clientSecret && refreshToken) {
-      const o = new google.auth.OAuth2(clientId, clientSecret); o.setCredentials({ refresh_token: refreshToken }); auth = o;
-    }
-    if (!auth && raw) {
-      try {
-        const creds = JSON.parse(raw); if (creds.private_key) creds.private_key = creds.private_key.replace(/\\n/g, '\n');
-        const scopes = ['https://www.googleapis.com/auth/spreadsheets','https://www.googleapis.com/auth/drive'];
-        const a = google.auth.fromJSON(creds as any) as any;
-        if (a && typeof a.createScopedRequired === 'function' && a.createScopedRequired() && typeof a.createScoped === 'function') auth = a.createScoped(scopes); else { if (a && !a.scopes) a.scopes = scopes; auth = a; }
-      } catch {}
-    }
-    if (!auth) throw new Error('Kredensial Google tidak ditemukan (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN atau GOOGLE_SERVICE_ACCOUNT_JSON).');
-    return { drive: google.drive({ version: 'v3', auth }), sheets: google.sheets({ version: 'v4', auth }) };
-  }
-
-  async function ensureDriveFolder(drive: any, name: string, parentId?: string) {
-    const safeName = name.replace(/'/g, "\\'");
-    const q = [`name='${safeName}'`, `mimeType='application/vnd.google-apps.folder'`, 'trashed=false', parentId ? `'${parentId}' in parents` : null].filter(Boolean).join(' and ');
-    try { const found = await drive.files.list({ q, fields: 'files(id,name)', spaces: 'drive', pageSize: 5, supportsAllDrives: true, includeItemsFromAllDrives: true }); const hit = (found.data.files||[])[0]; if (hit?.id) return { id: hit.id, name: hit.name, created: false }; } catch {}
-    const created = await drive.files.create({ supportsAllDrives: true, requestBody: { name, mimeType: 'application/vnd.google-apps.folder', ...(parentId ? { parents: [parentId] } : {}) }, fields: 'id,name,webViewLink' });
-    // make link-readable best-effort
-    try { await drive.permissions.create({ fileId: created.data.id, supportsAllDrives: true, requestBody: { role: 'reader', type: 'anyone' } }); } catch {}
-    return { id: created.data.id, name: created.data.name, created: true, webViewLink: created.data.webViewLink };
+  async function ensureDriveFolder(name: string, parentId: string): Promise<{ id: string; name: string; created: boolean }> {
+    return withDriveFallback(async drive => {
+      const escaped = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const found = await drive.files.list({
+        q: `name='${escaped}' and mimeType='application/vnd.google-apps.folder' and trashed=false and '${parentId}' in parents`,
+        fields: 'files(id)', spaces: 'drive', pageSize: 1, supportsAllDrives: true, includeItemsFromAllDrives: true,
+      });
+      const hit = found.data.files?.[0]?.id;
+      if (hit) return { id: hit, name, created: false };
+      const created = await drive.files.create({ supportsAllDrives: true, requestBody: { name, mimeType: 'application/vnd.google-apps.folder', parents: [parentId] }, fields: 'id,permissionIds' });
+      const id = String(created.data.id);
+      if (!created.data.permissionIds?.includes('anyoneWithLink')) {
+        await drive.permissions.create({ fileId: id, supportsAllDrives: true, requestBody: { role: 'reader', type: 'anyone' } }).catch(() => undefined);
+      }
+      return { id, name, created: true };
+    });
   }
 
   app.post('/api/admin/categories/:id/provision', auth, superOnly, async (req, res) => {
@@ -1557,64 +1053,33 @@ Yang melaporkan
       const cat = { id: snap.id, ...(snap.data() as any) };
       const cfg = { ...(cat.config || {}) };
       const force = Boolean((req.body || {}).force);
-      const { drive, sheets } = await getGoogleClients();
+      const label = cat.name || cat.slug || 'KATEGORI';
       const result: any = { category: cat.name };
 
-      // 1) Folder Drive per kategori (root). Coba di bawah global root bila ada; fallback ke root akun kredensial.
-      const globalRoot = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.FOLDER_UTAMA_ID || '';
+      // 1) Folder Drive kategori, di dalam folder utama.
       if (!cfg.driveRootFolderId || force) {
-        const folderName = `SADEWA - ${cat.name || cat.slug || 'KATEGORI'}`;
-        let folder: any = null;
-        if (globalRoot) { try { folder = await ensureDriveFolder(drive, folderName, globalRoot); folder.parent = 'global'; } catch (e:any) { folder = { _warn: e.message }; } }
-        if (!folder?.id) { folder = await ensureDriveFolder(drive, folderName); folder.parent = 'account-root'; folder.note = folder._warn ? `Global root tidak dapat diakses (${folder._warn}); dibuat di root akun.` : 'Dibuat di root akun kredensial.'; }
+        const folder = await ensureDriveFolder(`SADEWA - ${label}`, getMainFolderId());
         cfg.driveRootFolderId = folder.id; result.folder = folder;
       } else { result.folder = { id: cfg.driveRootFolderId, reused: true }; }
 
-      // 2) Spreadsheet per kategori
+      // 2) Spreadsheet khusus kategori bersifat opsional. Service account tanpa kuota tidak dapat
+      //    membuat file; laporan tetap masuk ke Spreadsheet utama.
       if (!cfg.spreadsheetId || force) {
-        const title = `SADEWA - ${cat.name || cat.slug || 'Kategori'} - Laporan`;
-        const created = await sheets.spreadsheets.create({ requestBody: { properties: { title } }, fields: 'spreadsheetId,spreadsheetUrl,properties' });
-        cfg.spreadsheetId = created.data.spreadsheetId;
-        result.spreadsheet = { id: created.data.spreadsheetId, url: created.data.spreadsheetUrl, title, created: true };
-        // share spreadsheet best-effort (reader anyone? no - keep restricted; service account owner is enough for API; Apps Script deployer needs access - advise)
-        result.spreadsheet.note = 'Spreadsheet ekspor (opsional) dibuat. Beri akses Editor bila perlu dibuka manual.';
+        try {
+          const title = `SADEWA - ${label} - Laporan`;
+          const created = await withSheetsFallback(sheets => sheets.spreadsheets.create({ requestBody: { properties: { title } }, fields: 'spreadsheetId,spreadsheetUrl' }));
+          cfg.spreadsheetId = created.data.spreadsheetId;
+          result.spreadsheet = { id: created.data.spreadsheetId, url: created.data.spreadsheetUrl, title, created: true };
+        } catch (e) {
+          console.warn('[provision] spreadsheet khusus tidak dibuat:', safeMsg(e));
+          result.spreadsheet = { shared: true, note: 'Laporan kategori ini memakai Spreadsheet utama.' };
+        }
       } else { result.spreadsheet = { id: cfg.spreadsheetId, reused: true }; }
 
       if (!cfg.driveFolder) cfg.driveFolder = (cat.name || cat.slug || 'KATEGORI').toUpperCase().replace(/\s+/g, '_');
       await catRef.set({ config: cfg, active: true, provisionedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      res.json({ success: true, message: `Kategori ${cat.name} diprovision & diaktifkan (Folder Drive + Spreadsheet ekspor opsional).`, config: cfg, result });
+      res.json({ success: true, message: `Kategori ${cat.name} siap: folder Drive ${result.folder.reused ? 'sudah ada' : 'disiapkan'}, ${result.spreadsheet.shared ? 'laporan masuk ke Spreadsheet utama' : 'Spreadsheet kategori tersedia'}.`, config: cfg, result });
     } catch (e: any) { res.status(500).json({ success: false, message: e.message || 'Gagal provisioning.' }); }
-  });
-
-  app.post('/api/admin/provision-all', auth, superOnly, async (req, res) => {
-    try {
-      const db = getDb(); const cats = (await db.collection('report_categories').orderBy('order').get()).docs;
-      const results: any[] = [];
-      for (const d of cats) {
-        try {
-          const catRef = db.collection('report_categories').doc(d.id);
-          const cat = { id: d.id, ...(d.data() as any) }; const cfg = { ...(cat.config || {}) };
-          const force = Boolean((req.body||{}).force);
-          const { drive, sheets } = await getGoogleClients();
-          const globalRoot = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.FOLDER_UTAMA_ID || '';
-          if (!cfg.driveRootFolderId || force) {
-            const folderName = `SADEWA - ${cat.name || cat.slug || 'KATEGORI'}`;
-            let folder: any = null; if (globalRoot) { try { folder = await ensureDriveFolder(drive, folderName, globalRoot); } catch {} }
-            if (!folder?.id) folder = await ensureDriveFolder(drive, folderName);
-            cfg.driveRootFolderId = folder.id;
-          }
-          if (!cfg.spreadsheetId || force) {
-            const title = `SADEWA - ${cat.name || cat.slug || 'Kategori'} - Laporan`;
-            const created = await sheets.spreadsheets.create({ requestBody: { properties: { title } }, fields: 'spreadsheetId,spreadsheetUrl' });
-            cfg.spreadsheetId = created.data.spreadsheetId;
-          }
-          if (!cfg.driveFolder) cfg.driveFolder = (cat.name || 'KATEGORI').toUpperCase().replace(/\s+/g, '_');
-          await catRef.set({ config: cfg, active: true, provisionedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-          results.push({ id: d.id, name: cat.name, spreadsheetId: cfg.spreadsheetId, driveRootFolderId: cfg.driveRootFolderId });
-        } catch (e:any) { results.push({ id: d.id, name: (d.data() as any).name, error: e.message }); }
-      }
-      res.json({ success: true, message: 'Provisioning semua kategori selesai.', results });
-    } catch (e:any) { res.status(500).json({ success: false, message: e.message }); }
   });
 
   // --- Dashboard (pemantauan) ---
@@ -1653,112 +1118,6 @@ Yang melaporkan
         return { key, label, total: totalDay };
       });
       res.json({ success:true, stats:{ total:reports.length, today, week, month, gps, trash:trashCount, categories:cats.length, subcategories:subs.length, users: req.session.role==='superadmin' ? (await db.collection('admin_users').get()).size : undefined }, byCategory, bySub, trend7, recent, categories: cats, subcategories: subs, role: req.session.role });
-    } catch(e:any){ res.status(500).json({ success:false, message:e.message }); }
-  });
-
-  // --- Drive File Manager (API v3, bukan iframe) ---
-  async function getDriveRoots(req:any) {
-    const db = getDb();
-    let cats = (await db.collection('report_categories').orderBy('order').get()).docs.map(d=>({id:d.id,...(d.data() as any)}));
-    if (req.session.role !== 'superadmin') cats = cats.filter(c => (req.session.categoryScopes||[]).includes(c.id));
-    const roots:any[] = [];
-    const globalId = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.FOLDER_UTAMA_ID || '';
-    if (globalId && req.session.role === 'superadmin') roots.push({ id: globalId, name: 'Root Proyek (Global)', type: 'global' });
-    for (const c of cats) {
-      if (c.config?.driveRootFolderId) roots.push({ id: c.config.driveRootFolderId, name: `Folder ${c.name}`, type: 'category', categoryId: c.id });
-      else roots.push({ id: globalId || '', name: `Folder ${c.name} (global)`, type: 'category-global', categoryId: c.id, missing: !c.config?.driveRootFolderId });
-    }
-    return roots.filter(r=>r.id);
-  }
-
-  app.get('/api/admin/drive/roots', auth, async (req:any, res) => {
-    try { const roots = await getDriveRoots(req); res.json({ success:true, roots }); }
-    catch(e:any){ res.status(500).json({ success:false, message:e.message }); }
-  });
-
-  app.get('/api/admin/drive/files', auth, async (req:any, res) => {
-    try {
-      const folderId = String(req.query.folderId||'');
-      const trashed = String(req.query.trashed||'0') === '1';
-      const pageToken = String(req.query.pageToken||'');
-      const search = String(req.query.q||'').replace(/'/g, "\\'");
-      if (!folderId) return res.status(400).json({ success:false, message:'folderId wajib.' });
-      const { drive } = await getGoogleClients();
-      const parts = [`'${folderId}' in parents`, `trashed = ${trashed}`];
-      if (search) parts.push(`name contains '${search}'`);
-      const r = await drive.files.list({
-        q: parts.join(' and '),
-        fields: 'nextPageToken, files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,webContentLink,iconLink,thumbnailLink,parents,trashed)',
-        orderBy: 'folder,modifiedTime desc',
-        pageSize: 100,
-        supportsAllDrives: true,
-        includeItemsFromAllDrives: true,
-        ...(pageToken ? { pageToken } : {}),
-      });
-      // resolve folder name/breadcrumb hint
-      let folderInfo:any = null;
-      try { const fi = await drive.files.get({ fileId: folderId, fields:'id,name,parents,webViewLink', supportsAllDrives:true }); folderInfo = fi.data; } catch {}
-      res.json({ success:true, files: r.data.files||[], nextPageToken: r.data.nextPageToken||null, folder: folderInfo });
-    } catch(e:any){ res.status(500).json({ success:false, message:e.message }); }
-  });
-
-  app.post('/api/admin/drive/upload', auth, async (req:any, res) => {
-    try {
-      const { folderId, fileName, mimeType, contentBase64 } = req.body || {};
-      if (!folderId || !fileName || !contentBase64) return res.status(400).json({ success:false, message:'folderId, fileName, contentBase64 wajib.' });
-      const { drive } = await getGoogleClients();
-      const buf = Buffer.from(String(contentBase64).replace(/^data:[^;]+;base64,/,''), 'base64');
-      if (buf.length > 18*1024*1024) return res.status(413).json({ success:false, message:'File terlalu besar (maks 18MB).' });
-      const { Readable } = await import('stream');
-      const created = await drive.files.create({
-        supportsAllDrives: true,
-        requestBody: { name: String(fileName), parents: [String(folderId)] },
-        media: { mimeType: mimeType || 'application/octet-stream', body: Readable.from(buf) },
-        fields: 'id,name,mimeType,size,webViewLink,webContentLink,createdTime',
-      });
-      res.json({ success:true, file: created.data, message:`File "${fileName}" diunggah.` });
-    } catch(e:any){ res.status(500).json({ success:false, message:e.message }); }
-  });
-
-  app.get('/api/admin/drive/download/:fileId', auth, async (req:any, res) => {
-    try {
-      const fileId = String(req.params.fileId);
-      const { drive } = await getGoogleClients();
-      const meta = await drive.files.get({ fileId, fields:'id,name,mimeType,size', supportsAllDrives:true });
-      const isGoogle = String(meta.data.mimeType||'').startsWith('application/vnd.google-apps');
-      if (isGoogle) {
-        const exp = await drive.files.export({ fileId, mimeType: 'application/pdf' }, { responseType:'stream' });
-        res.setHeader('Content-Type','application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(String(meta.data.name||'file')+'.pdf')}"`);
-        (exp.data as any).pipe(res);
-        return;
-      }
-      const dl = await drive.files.get({ fileId, alt:'media', supportsAllDrives:true }, { responseType:'stream' });
-      if (meta.data.mimeType) res.setHeader('Content-Type', String(meta.data.mimeType));
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(String(meta.data.name||'download'))}`);
-      (dl.data as any).pipe(res);
-    } catch(e:any){ if (!res.headersSent) res.status(500).json({ success:false, message:e.message }); }
-  });
-
-  app.patch('/api/admin/drive/files/:fileId', auth, async (req:any, res) => {
-    try {
-      const fileId = String(req.params.fileId); const { name, trashed } = req.body || {};
-      const { drive } = await getGoogleClients();
-      const requestBody:any = {};
-      if (typeof name === 'string' && name.trim()) requestBody.name = name.trim();
-      if (typeof trashed === 'boolean') requestBody.trashed = trashed;
-      if (!Object.keys(requestBody).length) return res.status(400).json({ success:false, message:'Tidak ada perubahan.' });
-      const r = await drive.files.update({ fileId, supportsAllDrives:true, requestBody, fields:'id,name,trashed,mimeType,webViewLink' });
-      res.json({ success:true, file: r.data });
-    } catch(e:any){ res.status(500).json({ success:false, message:e.message }); }
-  });
-
-  app.delete('/api/admin/drive/files/:fileId', auth, async (req:any, res) => {
-    try {
-      const fileId = String(req.params.fileId);
-      const { drive } = await getGoogleClients();
-      await drive.files.delete({ fileId, supportsAllDrives:true });
-      res.json({ success:true, message:'File dihapus permanen.' });
     } catch(e:any){ res.status(500).json({ success:false, message:e.message }); }
   });
 

@@ -12,7 +12,7 @@
 
 import {
   AlignLeft, CalendarDays, CalendarClock, ChevronDown, CircleDot, Hash,
-  ListChecks, MapPin, Type, Clock,
+  ListChecks, MapPin, Table2, Type, Clock,
   type LucideIcon,
 } from 'lucide-react';
 import type { FormatField, FormatFieldType } from '@/types';
@@ -41,6 +41,7 @@ export const FIELD_TYPE_META: FieldTypeMeta[] = [
   { type: 'select', label: 'Dropdown', hint: 'Satu pilihan dari daftar.', icon: ChevronDown, needsOptions: true, parseable: true },
   { type: 'radio', label: 'Pilihan (radio)', hint: 'Pilih satu dari opsi.', icon: CircleDot, needsOptions: true, parseable: true },
   { type: 'checklist', label: 'Checklist', hint: 'Centang beberapa sekaligus.', icon: ListChecks, needsOptions: true, parseable: true },
+  { type: 'table', label: 'Tabel', hint: 'Baris bebas dengan kolom yang Anda tentukan.', icon: Table2, needsOptions: true, parseable: true },
   { type: 'location', label: 'Lokasi (peta)', hint: 'Koordinat + reverse geocoding OSM.', icon: MapPin, needsOptions: false, parseable: true },
 ];
 
@@ -82,6 +83,12 @@ export function uniqueKey(label: string, existing: string[]): string {
 /* Pabrik kolom baru                                                           */
 /* -------------------------------------------------------------------------- */
 
+/** Opsi awal kolom baru. Untuk tabel, opsi adalah nama kolomnya. */
+export function defaultOptions(type: string): string[] | undefined {
+  if (type === 'table') return ['Nama', 'Jumlah', 'Keterangan'];
+  return metaOf(type).needsOptions ? ['Opsi A', 'Opsi B', 'Opsi C'] : undefined;
+}
+
 function fieldId(): string {
   return `fld_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -95,7 +102,7 @@ export function createField(type: FormatFieldType, existingKeys: string[], order
     aliases: [],
     required: false,
     type,
-    options: metaOf(type).needsOptions ? ['Opsi A', 'Opsi B', 'Opsi C'] : undefined,
+    options: defaultOptions(type),
     placeholder: '',
     helper: '',
   };
@@ -150,7 +157,7 @@ export function validateFormat(fields: FormatField[], template: string, waTempla
   }
   if (new Set(keys).size !== keys.length) errors.push('Key kolom tidak boleh duplikat.');
   if (fields.some(f => metaOf(f.type).needsOptions && !(f.options || []).filter(Boolean).length)) {
-    errors.push('Kolom dropdown/pilihan/checklist membutuhkan minimal satu opsi.');
+    errors.push('Kolom dropdown, pilihan, checklist, dan tabel membutuhkan minimal satu opsi atau nama kolom.');
   }
   if (String(template || '').length > 20000) errors.push('Template teks melebihi 20.000 karakter.');
   if (String(waTemplate || '').length > 20000) errors.push('Template WhatsApp melebihi 20.000 karakter.');

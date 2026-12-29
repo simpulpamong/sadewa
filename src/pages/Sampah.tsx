@@ -8,6 +8,7 @@ import {
   RefreshCw, RotateCcw, Trash2, AlertTriangle, Image as ImageIcon,
   MapPin, X, FolderOpen, Eye,
 } from 'lucide-react';
+import { syncNote, type SideEffects } from '@/lib/syncNote';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Modal, ImageLightbox, useDialog, type LightboxImage } from '@/components/ui';
@@ -86,8 +87,8 @@ export default function Sampah() {
   const restore = async (it: TrashItem) => {
     setBusy(true); setMsg(''); setErr('');
     try {
-      await api(`/api/admin/rekap/${it.id}/restore`, { method: 'POST', headers: authHeaders(token) });
-      setMsg(`Dipulihkan: ${it.reportId || it.id}. Data dikembalikan.`);
+      const note = syncNote(await api<SideEffects>(`/api/admin/rekap/${it.id}/restore`, { method: 'POST', headers: authHeaders(token) }));
+      setMsg(`Dipulihkan: ${it.reportId || it.id}. ${note || 'Spreadsheet dan foto Drive ikut kembali.'}`);
       void load();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -96,8 +97,8 @@ export default function Sampah() {
   const delPermanent = async (it: TrashItem) => {
     setBusy(true); setMsg(''); setErr(''); setConfirm(null);
     try {
-      await api(`/api/admin/rekap/${it.id}`, { method: 'DELETE', headers: authHeaders(token) });
-      setMsg(`Dihapus permanen: ${it.reportId || it.id}. Data dihapus permanen; file Drive dicoba dihapus.`);
+      const note = syncNote(await api<SideEffects>(`/api/admin/rekap/${it.id}`, { method: 'DELETE', headers: authHeaders(token) }));
+      setMsg(`Dihapus permanen: ${it.reportId || it.id}. ${note || 'Foto berada di Sampah Drive dan dibersihkan Google setelah 30 hari.'}`);
       void load();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };

@@ -24,7 +24,9 @@ Workspace admin terpisah: **Vite + React + TypeScript** (frontend) + **Express**
 - Deploy: Vercel **hybrid** (`vercel.json` + `api/index.ts` → `handler` Express), `outputDirectory: dist/client`, SPA rewrite; `bodyParser: false` (Express menangani body, incl. upload base64 ~20MB; perhatikan batas body/timeout plan Vercel).
 
 ## Struktur (ringkas)
-- `src/api/server.ts` — Express API (auth/RBAC, users, kategori/subkategori, rekap+manajemen, drive-config & **Drive API v3** manager, print-settings, bootstrap/provisioning, dashboard, **pemetaan categories/scores Firestore + cache**, **export-pdf** vektor). `src/api/exportPdf.ts` — renderer PDF vektor. `api/index.ts` — handler Vercel.
+- `src/api/server.ts` — Express API (auth/RBAC, users, kategori/subkategori, **Drive API v3** manager, print-settings, bootstrap/provisioning, dashboard, **pemetaan categories/scores Firestore + cache**, **export-pdf** vektor). `src/api/exportPdf.ts` — renderer PDF vektor. `api/index.ts` — handler Vercel.
+- `src/api/reports.ts` — rekap: edit isian, tambah/ganti/hapus foto, Sampah, pulihkan, hapus permanen, dan Sinkron Sheet.
+- `src/engine/` — engine laporan bersama, harus sama persis dengan SADEWA. Setelah mengubahnya, jalankan `npm run engine:push`; `npm run engine:check` gagal bila keduanya berbeda. Deploy kedua aplikasi bersamaan.
 - `src/pages/` — `Login`, `Beranda`, `Rekap`, `Sampah`, `Peta` (tab **Peta** & **Pemetaan**), `Drive`, `Kategori`, `FormatParser`, `Storage`, `Pengguna`, `Pengaturan`.
 - `src/pemetaan/` — port modul PETA (lib+components+print) + `MapCanvas` overlay titik laporan.
 - `src/lib/` — `api` (SWR), `printSettings`/cetak util, `kategoriImage`.
@@ -48,6 +50,7 @@ Build & run produksi mandiri: `npm run build` → `dist/client` + `dist/server.c
 - `npm run build` — `vite build` + bundle server (`dist/server.cjs`)
 - `npm start` — `node dist/server.cjs`
 - `npm run typecheck` — `tsc --noEmit`
+- `npm test` — server asli di atas layanan tiruan di memori; produksi tidak disentuh
 
 ## Variabel lingkungan (contoh; rahasia jangan di-commit)
 > Set di `.env` lokal / Vercel Project Settings. Sumber env bisa disamakan dengan SADEWA.

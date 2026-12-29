@@ -115,16 +115,6 @@ function getSheets(auth: GoogleAuthClient = resolveAuth()) {
   return google.sheets({ version: 'v4', auth });
 }
 
-export function getOAuthClient(): OAuth2Client | null {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
-  if (!clientId || !clientSecret || !refreshToken) return null;
-  const client = new google.auth.OAuth2(clientId, clientSecret);
-  client.setCredentials({ refresh_token: refreshToken });
-  return client;
-}
-
 export function withDriveFallback<T>(operation: (drive: ReturnType<typeof getDrive>) => Promise<T>) {
   return withGoogleAuthFallback(auth => operation(getDrive(auth)));
 }
@@ -132,7 +122,6 @@ export function withDriveFallback<T>(operation: (drive: ReturnType<typeof getDri
 export function withSheetsFallback<T>(operation: (sheets: ReturnType<typeof getSheets>) => Promise<T>) {
   return withGoogleAuthFallback(auth => operation(getSheets(auth)));
 }
-
 
 export function getMainFolderId(): string {
   const id = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.FOLDER_UTAMA_ID || '';

@@ -1,8 +1,8 @@
 import type { Request, Response } from 'express';
-import { Readable } from 'stream';
-import { google } from 'googleapis';
-import { getMainFolderId, getOAuthClient, withDriveFallback } from './googleAuth';
-import { getFirestore } from './firebase';
+import { setTrashed } from '../engine/server/driveOps';
+import { getFirestore } from '../engine/server/firebase';
+import { getMainFolderId, withDriveFallback } from '../engine/server/googleAuth';
+import { uploadPhotoToDateFolder } from '../engine/server/googleDrive';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // keep under global 4mb JSON body limit after base64 overhead
@@ -375,24 +375,24 @@ export async function handleDriveMove(req: Request, res: Response) {
   }
 }
 
+/** Daftar ID dari body, setelah dipastikan berada di folder yang boleh diakses admin. */
+async function selectedIds(req: Request): Promise<{ ids: string[]; error?: [number, string] }> {
+  const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean).slice(0, 200) : [];
+  if (!ids.length) return { ids, error: [400, 'Tidak ada file yang dipilih.'] };
+  const scope = await resolveDriveScope(req as any);
+  if (scope.scoped && scope.rootId) {
+    const allowed = await Promise.all(ids.map(id => assertWithinRoot(id, scope.rootId)));
+    if (allowed.includes(false)) return { ids, error: [403, 'Akses file di luar scope kategori.'] };
+  }
+  return { ids };
+}
+
 export async function handleDriveTrash(req: Request, res: Response) {
   try {
-    const scope = await resolveDriveScope(req as any);
-    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean) : [];
-    if (!ids.length) return bad(res, 400, 'Tidak ada file yang dipilih.');
-    if (scope.scoped && scope.rootId) {
-      for (const id of ids) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
-    }
-    let okCount = 0; let fail = 0;
-    await withDriveFallback(async (drive) => {
-      for (const id of ids) {
-        try {
-          await drive.files.update({ fileId: id, supportsAllDrives: true, requestBody: { trashed: true } } as any);
-          okCount++;
-        } catch { fail++; }
-      }
-    });
-    return ok(res, { moved: okCount, failed: fail });
+    const { ids, error } = await selectedIds(req);
+    if (error) return bad(res, ...error);
+    const result = await setTrashed(ids, true);
+    return ok(res, { moved: result.done.length, failed: result.failed.length });
   } catch (e: any) {
     return bad(res, 500, e?.message || 'Gagal memindahkan ke sampah.');
   }
@@ -400,45 +400,32 @@ export async function handleDriveTrash(req: Request, res: Response) {
 
 export async function handleDriveRestore(req: Request, res: Response) {
   try {
-    const scope = await resolveDriveScope(req as any);
-    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean) : [];
-    if (!ids.length) return bad(res, 400, 'Tidak ada file yang dipilih.');
-    if (scope.scoped && scope.rootId) {
-      for (const id of ids) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
-    }
-    let okCount = 0; let fail = 0;
-    await withDriveFallback(async (drive) => {
-      for (const id of ids) {
-        try {
-          await drive.files.update({ fileId: id, supportsAllDrives: true, requestBody: { trashed: false } } as any);
-          okCount++;
-        } catch { fail++; }
-      }
-    });
-    return ok(res, { restored: okCount, failed: fail });
+    const { ids, error } = await selectedIds(req);
+    if (error) return bad(res, ...error);
+    const result = await setTrashed(ids, false);
+    return ok(res, { restored: result.done.length, failed: result.failed.length });
   } catch (e: any) {
     return bad(res, 500, e?.message || 'Gagal memulihkan file.');
   }
 }
 
+/**
+ * Hanya pemilik yang boleh menghapus permanen. Foto dimiliki akun Apps Script,
+ * jadi foto dipindah ke Sampah Drive dan dibersihkan Google setelah 30 hari.
+ */
+async function deleteForever(ids: string[]): Promise<{ deleted: number; trashed: number; failed: number }> {
+  const results = await Promise.all(ids.map(id => withDriveFallback(drive =>
+    drive.files.delete({ fileId: id, supportsAllDrives: true })).then(() => true, () => false)));
+  const left = ids.filter((_, i) => !results[i]);
+  const rest = await setTrashed(left, true);
+  return { deleted: ids.length - left.length, trashed: rest.done.length, failed: rest.failed.length };
+}
+
 export async function handleDriveDeletePermanent(req: Request, res: Response) {
   try {
-    const scope = await resolveDriveScope(req as any);
-    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((x: any) => str(x, 200)).filter(Boolean) : [];
-    if (!ids.length) return bad(res, 400, 'Tidak ada file yang dipilih.');
-    if (scope.scoped && scope.rootId) {
-      for (const id of ids) { const allowed = await assertWithinRoot(id, scope.rootId); if (!allowed) return bad(res, 403, 'Akses file di luar scope kategori.'); }
-    }
-    let okCount = 0; let fail = 0;
-    await withDriveFallback(async (drive) => {
-      for (const id of ids) {
-        try {
-          await drive.files.delete({ fileId: id, supportsAllDrives: true } as any);
-          okCount++;
-        } catch { fail++; }
-      }
-    });
-    return ok(res, { deleted: okCount, failed: fail });
+    const { ids, error } = await selectedIds(req);
+    if (error) return bad(res, ...error);
+    return ok(res, await deleteForever(ids));
   } catch (e: any) {
     return bad(res, 500, e?.message || 'Gagal menghapus permanen.');
   }
@@ -472,15 +459,9 @@ export async function handleDriveUpload(req: Request, res: Response) {
       return bad(res, 413, `Ukuran file terlalu besar (maks ${Math.floor(MAX_UPLOAD_BYTES / 1024 / 1024)}MB).`);
     }
 
-    const file = await withDriveFallback(async (drive) =>
-      drive.files.create({
-        supportsAllDrives: true,
-        requestBody: { name, parents: [parentId] },
-        media: { mimeType: parsed.mime, body: Readable.from(parsed.buffer) },
-        fields: 'id,name,mimeType,size,createdTime,modifiedTime,parents,webViewLink,webContentLink,iconLink,thumbnailLink',
-      } as any),
-    );
-    return ok(res, { file: toFile(file.data) });
+    // Lewat Apps Script: service account tidak punya kuota untuk membuat file.
+    const uploaded = await uploadPhotoToDateFolder({ folderId: parentId, folderMonth: '', folderDate: '', fileName: name, mime: parsed.mime, dataUrl });
+    return ok(res, { file: toFile(await getFileMeta(uploaded.fileId)) });
   } catch (e: any) {
     console.error('[drive/upload]', e?.message || e);
     return bad(res, 500, e?.message || 'Gagal mengunggah file.');
@@ -504,27 +485,11 @@ export async function handleDriveStorage(_req: Request, res: Response) {
       return (Number.isFinite(limit) && limit > 0) || (Number.isFinite(usage) && usage > 0);
     };
 
-    // Kuota Drive milik akun Google pemilik (OAuth) — service account sering mengembalikan 0/tanpa limit.
-    const oauth = getOAuthClient();
-    if (oauth) {
-      try {
-        quota = await readQuota(google.drive({ version: 'v3', auth: oauth as any }));
-        quotaAvailable = true;
-      } catch (e) {
-        console.warn('[drive/storage] quota OAuth gagal:', (e as any)?.message || e);
-      }
-    }
-
-    if (!quotaAvailable || !hasMeaningfulQuota(quota)) {
-      try {
-        const saQuota = await withDriveFallback(async (drive) => readQuota(drive));
-        if (!quotaAvailable || hasMeaningfulQuota(saQuota)) {
-          quota = saQuota;
-          quotaAvailable = true;
-        }
-      } catch (e) {
-        console.warn('[drive/storage] quota fallback gagal:', (e as any)?.message || e);
-      }
+    try {
+      quota = await withDriveFallback(readQuota);
+      quotaAvailable = hasMeaningfulQuota(quota); // service account tanpa kuota sendiri mengembalikan 0
+    } catch (e) {
+      console.warn('[drive/storage] kuota gagal dibaca:', (e as any)?.message || e);
     }
 
     // Hitung item sampah (paging agar akurat).
@@ -622,14 +587,7 @@ export async function handleDriveEmptyTrash(req: Request, res: Response) {
 
     if (!ids.length) return ok(res, { deleted: 0, failed: 0, message: 'Tidak ada file di sampah.' });
 
-    let okCount = 0; let fail = 0;
-    await withDriveFallback(async (drive) => {
-      for (const id of ids.slice(0, 300)) {
-        try { await drive.files.delete({ fileId: id, supportsAllDrives: true } as any); okCount++; }
-        catch { fail++; }
-      }
-    });
-    return ok(res, { deleted: okCount, failed: fail });
+    return ok(res, await deleteForever(ids.slice(0, 300)));
   } catch (e: any) {
     return bad(res, 500, e?.message || 'Gagal mengosongkan sampah.');
   }

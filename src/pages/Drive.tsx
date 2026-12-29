@@ -322,8 +322,8 @@ export default function Drive() {
     if (!ok) return;
     setBusy(true); setErr('');
     try {
-      const r = await api<{ success: true; deleted: number; failed: number }>(`/api/admin/drive/delete-permanent`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ ids: targets.map(t => t.id) }) });
-      setMsg(`${r.deleted} item dihapus permanen.${r.failed ? ` ${r.failed} gagal.` : ''}`);
+      const r = await api<{ success: true; deleted: number; trashed: number; failed: number }>(`/api/admin/drive/delete-permanent`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ ids: targets.map(t => t.id) }) });
+      setMsg(`${r.deleted} item dihapus permanen.${r.trashed ? ` ${r.trashed} foto milik akun pengunggah berada di Sampah Drive dan dibersihkan Google setelah 30 hari.` : ''}${r.failed ? ` ${r.failed} gagal.` : ''}`);
       refresh();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };

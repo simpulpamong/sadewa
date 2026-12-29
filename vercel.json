@@ -6,7 +6,8 @@
   "framework": null,
   "functions": {
     "api/index.ts": {
-      "includeFiles": "dist/**"
+      "includeFiles": "dist/**",
+      "maxDuration": 60
     }
   },
   "rewrites": [

@@ -5,6 +5,7 @@
  */
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Filter, RefreshCw, AlertCircle, MapPinned, BarChart3 } from 'lucide-react';
+import { inDateRange } from '@/lib/reportTime';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { Dropdown, DateRangePicker } from '@/components/ui';
@@ -16,18 +17,6 @@ const PemetaanDashboard = lazy(() =>
 );
 
 type RekapItem = any;
-
-function inRange(it: any, range: { start: string; end: string }): boolean {
-  if (!range.start && !range.end) return true;
-  const raw = it.waktuSubmit || it.tanggal || (typeof it.createdAt === 'number' ? new Date(it.createdAt).toISOString() : (it.createdAt as string) || '');
-  const ms = Date.parse(raw);
-  if (!Number.isFinite(ms)) return true;
-  const d = new Date(ms);
-  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  if (range.start && day < range.start) return false;
-  if (range.end && day > range.end) return false;
-  return true;
-}
 
 function pickField(it: any, patterns: RegExp[]): string {
   const dv = it?.dynamicValues || it?.parsed?.dynamic || it?.dynamic || {};
@@ -288,7 +277,7 @@ function PemetaanContent() {
       if (!isSuper && userScopes.length && !userScopes.includes(it.categoryId || '')) return false;
       if (catId && it.categoryId !== catId) return false;
       if (subId && it.subcategoryId !== subId) return false;
-      if (!inRange(it, range)) return false;
+      if (!inDateRange(it, range.start, range.end)) return false;
       return true;
     }),
   [items, catId, subId, range, isSuper, userScopes]);

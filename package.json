@@ -10,6 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "test": "tsx --test src/engine/tests/engine.test.ts tests/app.test.ts",
+    "engine:check": "node scripts/engine.mjs check",
+    "engine:push": "node scripts/engine.mjs push",
     "knip": "knip"
   },
   "devDependencies": {

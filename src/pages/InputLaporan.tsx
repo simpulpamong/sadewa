@@ -11,7 +11,8 @@ import {
   ChevronLeft, ChevronRight, Navigation, ArrowUp, ArrowDown,
   ClipboardCheck, FileImage, Info, ZoomIn, RefreshCw,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, invalidatePrefix } from '@/lib/api';
+import { TransferOverlay } from '@/components/TransferOverlay';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
@@ -25,10 +26,14 @@ import { processPhoto, autoWatermarkLogo, composeManualAddress } from '@/feature
 import { extractOcrCoordinates, releaseOcrWorker } from '@/features/input/lib/ocr';
 import { formatSizeKB, stampCompact } from '@/features/input/lib/format';
 import type { ExifData, GeoAddress, GpsPoint } from '@/features/input/lib/types';
+import type { FormatConfig } from '@/engine/fieldCodec';
+import { buildEffectiveFields, findLocationField, visibleFormFields } from '@/engine/fields';
 import {
-  buildDynamicText, extractFieldsFromTemplate, formatFieldValue,
-  type DynamicFormatField, type DynamicFormatConfig,
-} from '@/features/input/lib/dynamicParse';
+  buildFormText, createInitialValues, extractCoords, isFilledValue, mergeParsedText, normalizeFieldValue,
+  serializeDynamicValues, validateFormValues, valueAsText,
+} from '@/engine/formValues';
+import { setProgress, startLoading, stopLoading } from '@/engine/loadingStore';
+import { fetchDraft, sendDraft, sendReport, type TransferPhoto } from '@/engine/transfer';
 import {
   MAX_PHOTOS, MAX_PHOTO_KB, APP_KABUPATEN, APP_PROVINSI,
 } from '@/features/input/lib/constants';
@@ -63,81 +68,13 @@ const defaultLocation: ManualLocation = {
 
 const SESSION_KEY = 'sadewa-admin:input:v2';
 
+const SUBMIT_STEPS = ['Menyiapkan laporan', 'Unggah foto ke Drive', 'Simpan ke Spreadsheet', 'Selesai'].map(label => ({ icon: '', label }));
+const SAVE_DRAFT_STEPS = ['Menyiapkan data', 'Unggah foto', 'Selesai'].map(label => ({ icon: '', label }));
+const LOAD_DRAFT_STEPS = ['Mencari draft', 'Mengunduh foto', 'Selesai'].map(label => ({ icon: '', label }));
+
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                     */
 /* -------------------------------------------------------------------------- */
-
-function normKey(s: string) {
-  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-function enrichAliases(f: DynamicFormatField): DynamicFormatField {
-  const base = [f.label, ...(f.aliases || [])].filter(Boolean);
-  const k = normKey(`${f.key} ${f.label}`);
-  const extra: string[] = [];
-  const add = (...a: string[]) => {
-    for (const x of a) if (x && !base.some(b => normKey(b) === normKey(x))) extra.push(x);
-  };
-  if (/hari|tanggal|tgl/.test(k)) add('HARI DAN TANGGAL', 'HARI, TANGGAL', 'Tanggal', 'Tgl', 'Hari Pelaksanaan');
-  if (/laporan masuk|waktu masuk/.test(k)) add('Laporan masuk', 'LAPORAN MASUK');
-  if (/berangkat/.test(k)) add('Waktu berangkat', 'WAKTU BERANGKAT');
-  if (/tiba/.test(k) && !/kembali/.test(k)) add('Tiba dilokasi', 'TIBA DILOKASI', 'TIBA DI LOKASI');
-  if (/mulai/.test(k)) add('Mulai Kegiatan', 'MULAI KEGIATAN');
-  if (/selesai/.test(k) && !/kembali/.test(k)) add('Selesai Kegiatan', 'SELESAI KEGIATAN');
-  if (/kembali|mako/.test(k)) add('Kembali ke Mako', 'KEMBALI KE MAKO', 'TIBA KEMBALI DI MAKO');
-  if (/lokasi|alamat|tempat/.test(k)) add('LOKASI', 'Lokasi', 'Alamat');
-  if (/gps|koordinat|lintang|bujur/.test(k)) add('GPS', 'Koordinat');
-  if (/personil|petugas/.test(k)) add('PERSONIL YANG TERLIBAT', 'Personil', 'Petugas');
-  if (/kronolog/.test(k)) add('Kronologi', 'KRONOLOGI');
-  if (/pelapor|pemohon|pemberi informasi|yang melaporkan/.test(k)) add('PELAPOR', 'PEMOHON', 'Yang melaporkan');
-  return { ...f, aliases: Array.from(new Set([...base, ...extra])) };
-}
-
-
-
-function buildEffectiveFields(
-  template: string,
-  format?: DynamicFormatConfig | null,
-  scope?: string,
-): DynamicFormatField[] {
-  const fromFormat = Array.isArray(format?.fields)
-    ? format!.fields.filter(f => f && (f.key || f.label)).map(enrichAliases)
-    : [];
-  const fromTemplate = template ? extractFieldsFromTemplate(template).map(enrichAliases) : [];
-  let fields = fromFormat.length ? fromFormat : fromTemplate;
-  if (!fromFormat.length && fromTemplate.length >= 4) fields = fromTemplate;
-
-  // Jika format parser sudah mengatur kolom, ikuti persis (sinkron).
-  if (fromFormat.length > 0) {
-    const seen = new Set<string>();
-    return fields.filter(f => {
-      const k = normKey(f.key || f.label);
-      if (!k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    }).slice(0, 60);
-  }
-
-  const essentials: DynamicFormatField[] = ([
-    { key: 'tanggal', label: 'Hari/Tanggal', required: true, aliases: ['hari dan tanggal', 'hari,tanggal'], type: 'date' },
-    { key: 'lokasi', label: 'Lokasi', required: true, aliases: ['alamat', 'tempat kejadian'], type: 'location' },
-    { key: 'personil', label: 'Personil', required: scope === 'kebakaran' || scope === 'odnk', aliases: ['petugas', 'regu', 'personil yang terlibat'], type: 'multiline' },
-    { key: 'pelapor', label: 'Pelapor/Yang Melaporkan', required: false, aliases: ['pelapor', 'pemohon', 'pemberi informasi'] },
-  ] as DynamicFormatField[]).map(enrichAliases);
-
-  for (const e of essentials) {
-    if (!fields.some(f => normKey(`${f.key} ${f.label}`) === normKey(`${e.key} ${e.label}`) || normKey(f.label) === normKey(e.label))) {
-      fields.push(e);
-    }
-  }
-  const seen = new Set<string>();
-  return fields.filter(f => {
-    const k = normKey(f.label || f.key);
-    if (!k || seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  }).slice(0, 60);
-}
 
 function uid() { return `ph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`; }
 function parseCoord(v: string): number | null {
@@ -179,7 +116,6 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const [wmGal, setWmGal] = useState(false);
   const [ocrGal, setOcrGal] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState('');
 
   /* ----- State UI ----- */
   const [locOpen, setLocOpen] = useState(false);
@@ -287,20 +223,16 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const scopedSubs = subs.filter(s => s.categoryId === catId);
   const sub = subs.find(s => s.id === subId) || null;
   const template = String((sub as any)?.format?.template || '').trim();
-  const format: DynamicFormatConfig | null = (sub as any)?.format || null;
+  const format: FormatConfig | null = sub?.format || null;
   const scope = String(sub?.slug || sub?.id || '');
   const fields = useMemo(() => buildEffectiveFields(template, format, scope), [template, format, scope]);
-  const formFields = useMemo(() => fields.filter(f => !['photo', 'file'].includes(f.type || 'text')), [fields]);
+  const formFields = useMemo(() => visibleFormFields(fields), [fields]);
+  const locationField = useMemo(() => findLocationField(fields), [fields]);
 
   /* ----- Pre-isi nilai kolom saat subkategori berganti / restore draft ----- */
   const skipDraftSave = useRef(false);
   useEffect(() => {
-    const next: Record<string, FieldValue> = {};
-    for (const field of fields) {
-      if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') next[field.key] = '';
-      else if (field.type === 'checklist') next[field.key] = [];
-      else next[field.key] = '';
-    }
+    const next = createInitialValues(fields);
     if (!embedded && subId) {
       try {
         const raw = sessionStorage.getItem(`${DRAFT_FORM_KEY}:${subId}`);
@@ -308,7 +240,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
           const saved = JSON.parse(raw);
           if (saved && typeof saved === 'object') {
             for (const field of fields) {
-              if (saved[field.key] !== undefined) next[field.key] = saved[field.key];
+              if (saved[field.key] !== undefined) next[field.key] = normalizeFieldValue(field, saved[field.key]);
             }
           }
         }
@@ -326,36 +258,19 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   }, [fieldValues, subId, embedded]);
 
   /* ----- Sinkron koordinat dari kolom lokasi ----- */
-  const locationValue = useMemo(() => {
-    const f = fields.find(x => x.type === 'location' || /lokasi|alamat|tempat/i.test(`${x.key} ${x.label}`));
-    if (!f) return '';
-    const v = fieldValues[f.key];
-    return Array.isArray(v) ? '' : String(v ?? '');
-  }, [fields, fieldValues]);
+  const locationValue = locationField ? valueAsText(fieldValues[locationField.key]) : '';
 
   useEffect(() => {
-    const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/.exec(locationValue.trim());
-    if (m) setCoords(p => ({ lat: p.lat || m[1], lng: p.lng || m[2] }));
+    const point = extractCoords(locationValue);
+    if (point) setCoords(p => ({ lat: p.lat || String(point.lat), lng: p.lng || String(point.lng) }));
   }, [locationValue]);
 
   /* ----- Teks WA dirakit dari kolom ----- */
   const waTemplate = String((format as any)?.whatsappTemplate || template || '').trim();
-  const text = useMemo(
-    () => buildDynamicText(
-      fields, fieldValues, template,
-      format?.whatsappHeader, format?.whatsappFooter,
-      undefined,
-      waTemplate,
-    ),
-    [fields, fieldValues, template, format?.whatsappHeader, format?.whatsappFooter, waTemplate],
-  );
+  const text = useMemo(() => buildFormText(fields, fieldValues, template, format), [fields, fieldValues, template, format]);
 
   /* ----- Kelengkapan kolom ----- */
-  const checklist = useMemo(() => formFields.map(field => {
-    const v = fieldValues[field.key];
-    const raw = Array.isArray(v) ? v.join('') : String(v ?? '');
-    return { field, filled: Boolean(raw.trim()), value: raw };
-  }), [formFields, fieldValues]);
+  const checklist = useMemo(() => formFields.map(field => ({ field, filled: isFilledValue(fieldValues[field.key]) })), [formFields, fieldValues]);
   const filledCount = checklist.filter(c => c.filled).length;
   const requiredMissing = checklist.filter(c => c.field.required && !c.filled).length;
 
@@ -441,82 +356,42 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     const ok = await dialog.confirm({ title: 'Bersihkan Input', message: 'Hapus semua nilai kolom dan foto? (Draft server tidak terpengaruh.)', confirmLabel: 'Bersihkan', tone: 'warning' });
     if (ok) {
       try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
-      const next: Record<string, FieldValue> = {};
-      for (const field of fields) {
-        if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') next[field.key] = '';
-        else if (field.type === 'checklist') next[field.key] = [];
-        else next[field.key] = '';
-      }
-      setFieldValues(next);
+      setFieldValues(createInitialValues(fields));
       setPhotos([]);
     }
   };
 
 
-  const metaOfPhoto = (ph: LocalPhoto) => {
-    const gps = ph.exif?.gps || manualGps;
-    return {
-      hasGps: !!gps, lat: gps?.lat ?? null, lng: gps?.lng ?? null,
-      gpsSource: ph.exif?.gps ? 'exif' : (manualGps ? 'manual' : null),
-      datetime: ph.exif ? formatExifTime(ph.exif) : null,
-      address: ph.exifAddr?.full || (manualGps ? fallbackAddress : null),
-      source: ph.source,
-    };
-  };
+  /** GPS hanya dari EXIF; titik manual dikirim sebagai titik laporan, bukan titik foto. */
+  const toTransfer = (ph: LocalPhoto): TransferPhoto => ({
+    id: ph.id, data: ph.data, mime: ph.mime, source: ph.source,
+    meta: {
+      hasGps: Boolean(ph.exif?.gps), lat: ph.exif?.gps?.lat ?? null, lng: ph.exif?.gps?.lng ?? null,
+      datetime: ph.exif ? formatExifTime(ph.exif) : null, address: ph.exifAddr?.full || null,
+    },
+  });
 
   /* ----- Kirim laporan ----- */
   const submit = async () => {
     if (!sub || !cat) return dialog.toast('Pilih kategori dan subkategori terlebih dahulu.', 'warning');
     if (!text.trim()) return dialog.toast('Isi kolom laporan terlebih dahulu.', 'warning');
-    if (requiredMissing) return dialog.toast(`${requiredMissing} kolom wajib belum diisi.`, 'warning');
+    const issue = validateFormValues(formFields, fieldValues)[0];
+    if (issue) return dialog.toast(issue.message, 'warning');
     const ready = photos.filter(p => p.status === 'ready' && p.data);
     if (!ready.length) return dialog.toast('Tambahkan minimal 1 foto yang berhasil diproses.', 'warning');
     if (photos.some(p => p.status === 'processing')) return dialog.toast('Tunggu semua foto selesai diproses.', 'warning');
 
-    setBusy(true); setProgress('Membuat ID laporan…');
+    setBusy(true);
+    startLoading('Mengirim laporan', 'Menyiapkan laporan…', SUBMIT_STEPS);
     try {
-      const kategori = sub.slug || sub.id;
-      const idRes = await api<any>('/api/admin/sadewa', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'generateReportId', data: { kategori } }) });
-      const reportId = String(idRes?.reportId || '');
-      if (!reportId) throw new Error(idRes?.message || 'Gagal membuat ID laporan.');
-
-      const uploaded: any[] = [];
-      for (let i = 0; i < ready.length; i++) {
-        const ph = ready[i];
-        setProgress(`Mengunggah foto ${i + 1}/${ready.length}…`);
-        const up = await api<any>('/api/admin/sadewa', {
-          method: 'POST', headers: authHeaders(token),
-          body: JSON.stringify({
-            action: 'uploadFoto',
-            data: {
-              foto: { data: ph.data, mime: ph.mime, source: ph.source },
-              meta: metaOfPhoto(ph),
-              laporan: text, kategori, reportId,
-              noFoto: i + 1, jumlahTotal: ready.length,
-              idempotencyKey: `${reportId}-${i + 1}-${(ph.data || '').slice(-24)}`,
-            },
-          }),
-        });
-        uploaded.push({ link: up?.linkFile, namaFile: up?.namaFile, source: ph.source, meta: metaOfPhoto(ph), fileId: up?.fileId, folderId: up?.folderId, folderUrl: up?.folderUrl });
-      }
-
-      setProgress('Menyimpan laporan…');
-      const dynamicValues: Record<string, string> = {};
-      for (const field of fields) dynamicValues[field.key] = formatFieldValue(field, fieldValues[field.key]);
-      const locField = fields.find(x => x.type === 'location' || /lokasi|alamat|tempat/i.test(`${x.key} ${x.label}`));
-      const locVal = locField ? String(dynamicValues[locField.key] || '') : '';
-      const manualGpsVal = (() => { const la = parseCoord(coords.lat), lo = parseCoord(coords.lng); return (la!=null&&lo!=null&&Math.abs(la)<=90&&Math.abs(lo)<=180) ? {lat:la,lng:lo} : null; })();
-
-      const subRes = await api<any>('/api/admin/sadewa', {
-        method: 'POST', headers: authHeaders(token),
-        body: JSON.stringify({
-          action: 'submitLaporan',
-          data: { laporan: text, kategori, reportId, linkFoto: uploaded, folderUrl: uploaded[0]?.folderUrl || null, draftId: activeDraftId, dynamicValues, alamat: locVal || undefined, lat: manualGpsVal?.lat, lng: manualGpsVal?.lng },
-        }),
-      });
-
-      const waMsg = subRes?.whatsapp?.message || text;
-      const waUrl = `https://wa.me/?text=${encodeURIComponent(waMsg)}`;
+      const result = await sendReport('/api/admin/sadewa', {
+        kategori: sub.slug || sub.id, laporan: text, dynamicValues: serializeDynamicValues(fields, fieldValues),
+        alamat: locationValue || fallbackAddress || undefined, lat: manualGps?.lat, lng: manualGps?.lng, draftId: activeDraftId,
+      }, ready.map(toTransfer), ({ step, percent, sub: note }) => setProgress(step, percent, note), authHeaders(token));
+      stopLoading();
+      invalidatePrefix('/api/admin/');
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(result.whatsapp.message)}`;
+      const { folderUrl } = result.whatsapp;
 
       dialog.alert({
         title: 'Laporan Terkirim',
@@ -524,16 +399,17 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         message: (
           <div className="space-y-2.5 text-sm leading-relaxed">
             <div>
-              <b>{subRes?.reportId || reportId}</b> tersimpan. {ready.length} foto terunggah ke Google Drive.
-              {subRes?.draftRemoved ? ' Draft server ikut dihapus.' : ''}
+              <b>{result.reportId}</b> tersimpan. {result.jumlahFoto} foto terunggah ke Google Drive.
+              {result.draftRemoved ? ' Draft server ikut dihapus.' : ''}
+              {result.sheet === 'failed' ? ' Spreadsheet belum terbarui; gunakan Sinkron Sheet di menu Rekap.' : ''}
             </div>
             <div className="flex flex-wrap gap-2">
               <a href={waUrl} target="_blank" rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 transition">
                 <WhatsAppIcon className="h-4 w-4" />Bagikan ke WhatsApp
               </a>
-              {uploaded[0]?.folderUrl && (
-                <a href={uploaded[0].folderUrl} target="_blank" rel="noopener noreferrer"
+              {folderUrl && (
+                <a href={folderUrl} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                   <FolderOpen className="h-4 w-4" />Folder Drive
                 </a>
@@ -544,23 +420,18 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
       } as any);
 
       try { if (subId) sessionStorage.removeItem(`${DRAFT_FORM_KEY}:${subId}`); } catch {}
-      const next: Record<string, FieldValue> = {};
-      for (const field of fields) {
-        if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') next[field.key] = '';
-        else if (field.type === 'checklist') next[field.key] = [];
-        else next[field.key] = '';
-      }
-      setFieldValues(next);
+      setFieldValues(createInitialValues(fields));
       setPhotos([]);
       setActiveDraftId(null);
       if (onDone) onDone();
     } catch (e: any) {
+      stopLoading();
       dialog.alert({
         title: 'Gagal Mengirim',
-        message: e?.message || 'Terjadi kesalahan saat mengirim laporan. Data di perangkat masih aman, silakan coba lagi.',
+        message: `${e?.message || 'Terjadi kesalahan saat mengirim laporan.'} Isian dan foto masih ada. Tekan Kirim lagi untuk melanjutkan: foto yang sudah terunggah tidak diulang dan laporan tidak akan ganda.`,
         tone: 'danger',
       } as any);
-    } finally { setBusy(false); setProgress(''); }
+    } finally { setBusy(false); }
   };
 
   /* ----- Draft ----- */
@@ -580,120 +451,47 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     if (photos.some(p => p.status === 'processing')) return dialog.toast('Tunggu foto selesai diproses.', 'warning');
     const ready = photos.filter(p => p.status === 'ready' && p.data);
     if (!ready.length) return dialog.toast('Draft minimal memuat satu foto.', 'warning');
-    setBusy(true); setProgress('Menyimpan draft…');
+    setBusy(true);
+    startLoading('Menyimpan draft', 'Menyiapkan data…', SAVE_DRAFT_STEPS);
     try {
-      const dynamicValues = Object.fromEntries(fields.map((f) => {
-        const v = fieldValues[f.key];
-        const raw = Array.isArray(v) ? JSON.stringify(v) : String(v ?? '');
-        return [f.key, raw];
-      }).filter(([,v]) => String(v || '').trim() && v !== '[]'));
-      const locField = fields.find(x => x.type === 'location' || /lokasi|alamat|tempat/i.test(`${x.key} ${x.label}`));
-      const draftLoc = locField ? String(formatFieldValue(locField, fieldValues[locField.key]) || '') : (fallbackAddress || '');
-      const cr = await api<any>('/api/admin/drafts', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'create', scope: 'sadewa', teks: text, label: sub?.name || cat?.name || 'Draft', kategori: sub?.name || cat?.name || '', dynamicValues, lat: manualGps?.lat ?? null, lng: manualGps?.lng ?? null, alamat: draftLoc || '' }) });
-      const draftId = String(cr?.draftId || '');
-      if (!draftId) throw new Error(cr?.message || 'Gagal membuat draft.');
+      const draftId = await sendDraft('/api/admin/drafts', {
+        draftId: activeDraftId, teks: text, label: sub?.name || cat?.name || 'Draft', kategori: sub?.name || cat?.name || '',
+        dynamicValues: serializeDynamicValues(fields, fieldValues),
+        lat: manualGps?.lat ?? null, lng: manualGps?.lng ?? null, alamat: locationValue || fallbackAddress || null,
+      }, ready.map(ph => ({ ...toTransfer(ph), sizeKB: ph.sizeKB })), ({ step, percent, sub: note }) => setProgress(step, percent, note), authHeaders(token));
       setActiveDraftId(draftId);
-      for (let i = 0; i < ready.length; i++) {
-        const ph = ready[i];
-        setProgress(`Simpan draft foto ${i + 1}/${ready.length}…`);
-        await api<any>('/api/admin/drafts', {
-          method: 'POST', headers: authHeaders(token),
-          body: JSON.stringify({
-            action: 'append', draftId, scope: 'sadewa',
-            photoKey: `${draftId}-${ph.sizeKB}-${(ph.data || '').slice(-24) || i}`,
-            foto: { data: ph.data, mime: ph.mime, source: ph.source },
-            sizeKB: ph.sizeKB, exifMeta: metaOfPhoto(ph),
-          }),
-        });
-      }
-      dialog.alert({ title: 'Draft Tersimpan', tone: 'success', message: <div className="text-sm"><b>{ready.length}</b> foto dan teks tersimpan. <span className="text-slate-500">ID: {draftId}</span></div> } as any);
-    } catch (e: any) { dialog.toast(e?.message || 'Gagal menyimpan draft.', 'danger'); }
-    finally { setBusy(false); setProgress(''); }
+      stopLoading();
+      dialog.alert({ title: 'Draft Tersimpan', tone: 'success', message: <div className="text-sm"><b>{ready.length}</b> foto dan isian tersimpan. <span className="text-slate-500">ID: {draftId}</span></div> } as any);
+    } catch (e: any) { stopLoading(); dialog.toast(e?.message || 'Gagal menyimpan draft.', 'danger'); }
+    finally { setBusy(false); }
   };
 
   const loadDraft = async (draftId: string) => {
+    if (!sub) return dialog.toast('Pilih subkategori dulu agar isian draft masuk ke kolom yang tepat.', 'warning');
     setDraftOpen(false);
-    if (photos.length >= MAX_PHOTOS) return dialog.toast('Kapasitas foto sudah penuh.', 'warning');
-    setBusy(true); setProgress('Memuat draft…');
+    setBusy(true);
+    startLoading('Memuat draft', 'Menghubungi server…', LOAD_DRAFT_STEPS);
     try {
-      const r = await api<any>('/api/admin/drafts', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'load', draftId }) });
-      const restored: Record<string, FieldValue> = {};
-      const sourceValues = (r?.dynamicValues && typeof r.dynamicValues === 'object') ? r.dynamicValues as Record<string, unknown> : null;
-      const text = String(r?.teks || '');
-      for (const field of fields) {
-        const aliases = [field.key, field.label, ...(field.aliases || [])].filter(Boolean);
-        let raw: unknown = undefined;
-        if (sourceValues) {
-          for (const alias of aliases) {
-            if (Object.prototype.hasOwnProperty.call(sourceValues, alias) && String((sourceValues as any)[alias] ?? '').trim()) { raw = (sourceValues as any)[alias]; break; }
-            const hit = Object.keys(sourceValues).find((k) => normKey(k) === normKey(alias) && String((sourceValues as any)[k] ?? '').trim());
-            if (hit) { raw = (sourceValues as any)[hit]; break; }
-          }
-        }
-        if (raw === undefined && text) {
-          for (const alias of aliases) {
-            const label = String(alias || '').trim();
-            if (!label) continue;
-            const re = new RegExp(`\\*?${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\*?\\s*[:：]\\s*([^\\n]+)`, 'i');
-            const m = re.exec(text);
-            if (m && String(m[1] || '').trim()) { raw = m[1].trim(); break; }
-          }
-        }
-        if (raw === undefined) continue;
-        const isPlaceholder = (v: string) => {
-          const t = String(v || '').trim();
-          if (!t) return true;
-          if (/\{\{?\s*[\w.-]+\s*\}?\}/.test(t)) return true;
-          if (/^\(?nama\s*\/\s*jabatan(?:\s+petugas)?\)?$/i.test(t)) return true;
-          if (/\(nama\s*\/\s*jabatan[^)]*\)/i.test(t)) return true;
-          if (/demikian laporan kami sampaikan/i.test(t)) return true;
-          return false;
-        };
-        if (field.type === 'checklist') {
-          let items: string[] = [];
-          if (Array.isArray(raw)) items = raw.map((x) => String(x ?? '').trim()).filter(Boolean);
-          else {
-            const txt = String(raw ?? '').trim();
-            if (txt.startsWith('[')) {
-              try { const parsed = JSON.parse(txt); if (Array.isArray(parsed)) items = parsed.map((x) => String(x ?? '').trim()).filter(Boolean); } catch {}
-            }
-            if (!items.length && txt) items = txt.split(/\s*,\s*|\s*;\s*/).map((x) => x.trim()).filter(Boolean);
-          }
-          items = items.filter((x) => !isPlaceholder(x));
-          if (items.length) restored[field.key] = items;
-        } else {
-          const val = String(raw ?? '').trim();
-          if (val && !isPlaceholder(val)) restored[field.key] = val;
-        }
-      }
-      if (Object.keys(restored).length) setFieldValues((p) => ({ ...p, ...restored }));
-      if (typeof r?.lat === 'number' && Number.isFinite(r.lat) && typeof r?.lng === 'number' && Number.isFinite(r.lng) && !(Math.abs(r.lat) < 0.000001 && Math.abs(r.lng) < 0.000001)) {
-        setCoords({ lat: String(r.lat), lng: String(r.lng) });
-      }
-      const incoming = Array.isArray(r?.photos) ? r.photos : [];
-      const room = Math.max(0, MAX_PHOTOS - photos.length);
-      const loaded: LocalPhoto[] = incoming.slice(0, room).map((p: any, i: number) => {
-        const meta = p.exifMeta || {};
-        const lat = Number(meta.lat), lng = Number(meta.lng);
-        const hasGps = (meta.hasGps === true || meta.hasGps === 'true') && Number.isFinite(lat) && Number.isFinite(lng);
-        const gps = hasGps ? { lat, lng } : undefined;
-        const exif: ExifData | null = gps ? { gps } : null;
-        const data = String(p.data || p.dataUrl || '');
-        return {
-          id: uid() + i, data, mime: String(p.mime || 'image/jpeg'), sizeKB: Number(p.sizeKB) || 0,
-          source: p.source === 'camera' ? 'camera' : 'gallery',
-          exif, exifAddr: meta.address ? { full: String(meta.address), road: '', parts: [] } : null,
-          watermarked: false, status: data ? 'ready' : 'error',
-          error: data ? undefined : 'Data foto draft tidak tersedia.', fromDraft: true,
-        };
+      const draft = await fetchDraft('/api/admin/drafts', draftId, ({ step, percent, sub: note }) => setProgress(step, percent, note), authHeaders(token));
+      if (photos.length + draft.photos.length > MAX_PHOTOS) throw new Error(`Draft berisi ${draft.photos.length} foto, sedangkan batasnya ${MAX_PHOTOS} per laporan. Hapus sebagian foto lebih dulu.`);
+      const saved = draft.dynamicValues;
+      setFieldValues(current => {
+        if (!format || !saved || !Object.values(saved).some(Boolean)) return mergeParsedText(fields, { ...format, fields }, draft.teks, current);
+        const restored = fields.map(f => [f.key, normalizeFieldValue(f, saved[f.key])] as const).filter(([, value]) => isFilledValue(value));
+        return { ...current, ...Object.fromEntries(restored) };
       });
-      setPhotos(prev => [...prev, ...loaded.filter(p => p.status === 'ready')]);
-      setActiveDraftId(null);
-      setDrafts(current => current.filter(item => item.draftId !== draftId));
-      const okCount = loaded.filter(p => p.status === 'ready').length;
-      dialog.alert({ title: 'Draft Dimuat', tone: okCount ? 'success' : 'warning', message: <div className="text-sm"><b>{okCount}</b> foto dipulihkan; kolom diisi dari teks bila cocok.</div> } as any);
-    } catch (e: any) { dialog.toast(e?.message || 'Gagal memuat draft.', 'danger'); }
-    finally { setBusy(false); setProgress(''); }
+      if (draft.lat !== null && draft.lng !== null) setCoords({ lat: String(draft.lat), lng: String(draft.lng) });
+      setPhotos(prev => [...prev, ...draft.photos.map((p): LocalPhoto => ({
+        id: uid(), data: p.data, mime: p.mime, sizeKB: p.sizeKB, source: p.source,
+        exif: p.meta.hasGps && p.meta.lat !== null && p.meta.lng !== null ? { gps: { lat: p.meta.lat, lng: p.meta.lng } } : null,
+        exifAddr: p.meta.address ? { full: p.meta.address, road: '', parts: [] } : null,
+        watermarked: false, status: 'ready', fromDraft: true,
+      }))]);
+      setActiveDraftId(draftId);
+      stopLoading();
+      dialog.toast(`Draft dimuat: ${draft.photos.length} foto dipulihkan.`, 'success');
+    } catch (e: any) { stopLoading(); dialog.toast(e?.message || 'Gagal memuat draft.', 'danger'); }
+    finally { setBusy(false); }
   };
 
   const removeDraft = async (draftId: string) => {
@@ -702,6 +500,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
     try {
       await api<any>('/api/admin/drafts', { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ action: 'delete', draftId }) });
       setDrafts(d => d.filter(x => x.draftId !== draftId));
+      setActiveDraftId(id => (id === draftId ? null : id));
     } catch (e: any) { dialog.toast(e?.message || 'Gagal menghapus draft.', 'danger'); }
   };
 
@@ -1039,7 +838,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
           disabled={busy || !sub || !text.trim() || !readyCount || processingCount > 0 || requiredMissing > 0}
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b63b6] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0a579f] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" />{progress || 'Memproses…'}</> : <><Send className="h-4 w-4" />Kirim Laporan</>}
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" />Memproses…</> : <><Send className="h-4 w-4" />Kirim Laporan</>}
         </button>
       </div>
 
@@ -1120,11 +919,13 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
         </div>
       ) : null}
 
+      <TransferOverlay />
+
       {/* Modal draft */}
       <Modal open={draftOpen} onClose={() => setDraftOpen(false)} title="Draft Tersimpan" size="lg">
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm text-slate-500">Draft server (scope sadewa). Memuat draft akan menghapusnya dari server.</p>
+            <p className="text-sm text-slate-500">Draft dihapus otomatis setelah laporannya terkirim.</p>
             <button type="button" onClick={refreshDrafts} disabled={draftBusy} aria-label="Muat ulang" title="Muat ulang" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-500 disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" /></button>
           </div>
           {draftBusy && !drafts.length ? <div className="py-8 text-center text-sm text-slate-500"><Loader2 className="mr-2 inline h-5 w-5 animate-spin" />Memuat…</div> : null}
@@ -1134,7 +935,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium">{d.draftId}</div>
                 <div className="truncate text-xs text-slate-500">
-                  {d.jumlahFoto ?? 0} foto · {d.timestamp ? new Date(d.timestamp).toLocaleString('id-ID') : ''} · {String(d.teksPreview || '').slice(0, 60)}
+                  {d.jumlahFoto ?? 0} foto · {d.createdAt ? new Date(d.createdAt).toLocaleString('id-ID') : ''} · {String(d.teksPreview || '').slice(0, 60)}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RefreshCw, ExternalLink, Filter, MapPin, Pencil, Trash2, Image as ImageIcon,
-  Save, AlertTriangle, Printer, FileSignature, TableProperties, Download, Plus,
+  AlertTriangle, Printer, FileSignature, TableProperties, Download, Plus,
   Eye, X, Search,
   ClipboardCheck, Navigation, Route, FolderOpen,
   CheckCircle2, SortAsc, SortDesc, FileText, BarChart3,
@@ -10,10 +10,15 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
-import { Dropdown, DateRangePicker, Modal, ImageLightbox, DatePicker, useDialog, type LightboxImage } from '@/components/ui';
+import { Dropdown, DateRangePicker, Modal, ImageLightbox, useDialog, type LightboxImage } from '@/components/ui';
 import { buildBeritaAcara, buildBeritaAcaraBulk, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
-import { renderTemplateTokens, formatIsoDateId } from '@/features/input/lib/dynamicParse';
+import { EditReportModal } from '@/features/report/EditReportModal';
+import { formatIsoDateId } from '@/engine/fieldCodec';
+import { buildEffectiveFields } from '@/engine/fields';
+import { buildReportText } from '@/engine/reportText';
+import { reportMillis } from '@/lib/reportTime';
+import { syncNote, type SideEffects } from '@/lib/syncNote';
 import { cn } from '@/lib/cn';
 import type { ReportCategory, ReportSubcategory, FormatField } from '@/types';
 
@@ -45,7 +50,8 @@ function getVal(it: RekapItem, key: string): string {
     }
     return undefined;
   };
-  let v = pick(it) ?? pick(dv) ?? pick(it?.fields) ?? pick(it?.parsed);
+  // Nilai kolom adalah sumber kebenaran; akar dokumen hanya memuat ringkasan.
+  let v = pick(dv) ?? pick(it) ?? pick(it?.fields) ?? pick(it?.parsed);
 
   // semantic alias fallback (for common naming differences)
   if ((v === undefined || v === null || String(v).trim() === '') && normKey) {
@@ -319,7 +325,6 @@ export default function Rekap() {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [editItem, setEditItem] = useState<RekapItem | null>(null);
-  const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [trashItem, setTrashItem] = useState<RekapItem | null>(null);
   const [detailItem, setDetailItem] = useState<RekapItem | null>(null);
   const [lb, setLb] = useState<{ open: boolean; images: LightboxImage[]; index: number }>({ open: false, images: [], index: 0 });
@@ -362,21 +367,10 @@ export default function Rekap() {
       const qs = new URLSearchParams();
       if (catId) qs.set('categoryId', catId);
       if (subId) qs.set('subcategoryId', subId);
+      if (dateRange.start) qs.set('start', dateRange.start);
+      if (dateRange.end) qs.set('end', dateRange.end);
       const r = await api<{ success: true; items: RekapItem[] }>(`/api/admin/rekap?${qs}`, { headers: authHeaders(token) });
-      let rows = r.items || [];
-      if (dateRange.start || dateRange.end) {
-        rows = rows.filter((it: any) => {
-          const raw = it.waktuSubmit || it.tanggal || '';
-          const ms = Date.parse(raw);
-          if (!Number.isFinite(ms)) return true;
-          const d = new Date(ms);
-          const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-          if (dateRange.start && day < dateRange.start) return false;
-          if (dateRange.end && day > dateRange.end) return false;
-          return true;
-        });
-      }
-      setItems(rows);
+      setItems(r.items || []);
       setSelRows(new Set());
     } catch (e: any) { setErr(e.message); } finally { setLoading(false); }
   }, [catId, subId, dateRange.start, dateRange.end, token]);
@@ -397,22 +391,14 @@ export default function Rekap() {
     ];
   }, [selectedSub]);
 
-  const editFields = useMemo((): Array<{ key: string; label: string; type?: string }> => {
-    if (!editItem) return formatFields;
+  /** Kolom edit mengikuti format terkini; laporan lama tanpa format memakai kolom saat dikirim. */
+  const editFields = useMemo((): FormatField[] => {
+    if (!editItem) return [];
     const sub = subs.find((s) => s.id === editItem.subcategoryId);
-    if (sub?.format?.fields?.length) {
-      return sub.format.fields.map((f: FormatField) => ({ key: f.key, label: f.label || f.key, type: f.type }));
-    }
-    if (Array.isArray(editItem.formatFields) && editItem.formatFields.length) {
-      return editItem.formatFields
-        .map((f: any) => ({ key: String(f?.key || f?.label || ''), label: String(f?.label || f?.key || ''), type: f?.type }))
-        .filter((f: { key: string }) => f.key);
-    }
-    const dv = editItem.dynamicValues || editItem.parsed?.dynamic || editItem.dynamic || {};
-    const keys = Object.keys(dv);
-    if (keys.length) return keys.map((k) => ({ key: k, label: k }));
-    return formatFields;
-  }, [editItem, subs, formatFields]);
+    if (sub) return buildEffectiveFields(sub.format?.template, sub.format, sub.slug).map(f => ({ ...f, aliases: f.aliases || [] }));
+    if (editItem.formatFields?.length) return editItem.formatFields;
+    return Object.keys(editItem.dynamicValues || editItem.parsed?.dynamic || {}).map((key) => ({ key, label: key, aliases: [] }));
+  }, [editItem, subs]);
 
   const catName = useCallback((id: string) => cats.find(c => c.id === id)?.name || id || '-', [cats]);
   const subName = useCallback((id: string) => subs.find(s => s.id === id)?.name || id || '-', [subs]);
@@ -429,6 +415,7 @@ export default function Rekap() {
     }
     if (sortKey) {
       rows = rows.sort((a, b) => {
+        if (sortKey === 'waktuSubmit') return (reportMillis(a) - reportMillis(b)) * (sortDir === 'asc' ? 1 : -1);
         const av = String(getVal(a, sortKey) || a[sortKey] || '');
         const bv = String(getVal(b, sortKey) || b[sortKey] || '');
         return sortDir === 'asc' ? av.localeCompare(bv, 'id') : bv.localeCompare(av, 'id');
@@ -445,45 +432,22 @@ export default function Rekap() {
     else { setSortKey(key); setSortDir('desc'); }
   };
 
-  const openEdit = (it: RekapItem) => {
-    const form: Record<string, string> = {
-      lokasi: it.lokasi || getVal(it, 'lokasi'),
-      tanggal: it.tanggal || getVal(it, 'tanggal'),
-      pelapor: it.pelapor || getVal(it, 'pelapor'),
-      kronologi: it.kronologi || getVal(it, 'kronologi'),
-      tindakan: it.tindakan || getVal(it, 'tindakan'),
-      keterangan: it.keterangan || getVal(it, 'keterangan'),
-      status: it.status || 'TERSIMPAN',
-    };
-    const sub = subs.find((s) => s.id === it.subcategoryId);
-    const itemFields: Array<{ key: string }> = sub?.format?.fields?.length
-      ? sub.format.fields.map((f: FormatField) => ({ key: f.key }))
-      : (Array.isArray(it.formatFields) && it.formatFields.length
-          ? it.formatFields.map((f: any) => ({ key: String(f?.key || f?.label || '') })).filter((f: { key: string }) => f.key)
-          : formatFields);
-    for (const f of itemFields) {
-      if (form[f.key] === undefined || form[f.key] === '') form[f.key] = getVal(it, f.key);
-    }
-    setEditItem(it);
-    setEditForm(form);
-  };
+  const openEdit = (it: RekapItem) => setEditItem(it);
 
-  const saveEdit = async () => {
-    if (!editItem) return;
+  const unsynced = items.filter(it => it.sheetSync?.state !== 'ok').length;
+  const syncSheet = async () => {
+    const ok = await dialog.confirm({
+      title: 'Sinkron Spreadsheet',
+      message: `Tulis ulang laporan ${subId ? subName(subId) : catId ? catName(catId) : 'semua kategori'} ke Spreadsheet? Baris yang sudah ada diperbarui, yang belum ada ditambahkan. Kolom tambahan buatan Anda tidak disentuh.`,
+      confirmLabel: 'Sinkronkan', cancelLabel: 'Batal', tone: 'info',
+    });
+    if (!ok) return;
     setBusy(true); setErr(''); setMsg('');
     try {
-      const payload: Record<string, any> = { ...editForm };
-      for (const f of editFields) {
-        if ((f as any).type === 'checklist') {
-          payload[f.key] = String(editForm[f.key] || '')
-            .split(',')
-            .map((v) => v.trim())
-            .filter(Boolean);
-        }
-      }
-      await api(`/api/admin/rekap/${editItem.id}`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(payload) });
-      setMsg(`Laporan ${editItem.reportId || ''} diperbarui.`);
-      setEditItem(null);
+      const r = await api<{ total: number; synced: number; error: string | null }>('/api/admin/rekap/sync-sheet', {
+        method: 'POST', headers: authHeaders(token), body: JSON.stringify({ categoryId: catId, subcategoryId: subId, start: dateRange.start, end: dateRange.end }),
+      });
+      setMsg(`${r.synced} dari ${r.total} laporan selaras dengan Spreadsheet.${r.error ? ` Sebagian gagal: ${r.error}` : ''}`);
       void load();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -493,8 +457,8 @@ export default function Rekap() {
     if (!target) return;
     setBusy(true); setErr(''); setMsg(''); setTrashItem(null);
     try {
-      await api(`/api/admin/rekap/${target.id}/trash`, { method: 'POST', headers: authHeaders(token) });
-      setMsg(`Laporan ${target.reportId || ''} dipindah ke Sampah.`);
+      const note = syncNote(await api<SideEffects>(`/api/admin/rekap/${target.id}/trash`, { method: 'POST', headers: authHeaders(token) }));
+      setMsg(`Laporan ${target.reportId || ''} dipindah ke Sampah. ${note}`.trim());
       void load();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -535,9 +499,6 @@ export default function Rekap() {
   const buildWaFor = useCallback((it: RekapItem) => {
     const subMeta = subs.find(s => s.id === it.subcategoryId);
     const fields = subMeta?.format?.fields || [];
-    const templateWa = String((subMeta?.format as any)?.whatsappTemplate || (subMeta?.format as any)?.template || '').trim();
-    const header = String((subMeta?.format as any)?.whatsappHeader || '').trim();
-    const footer = String((subMeta?.format as any)?.whatsappFooter || '').trim();
     const values: Record<string, string> = {};
     for (const f of fields) values[f.key] = getVal(it, f.key);
     const meta = {
@@ -547,9 +508,9 @@ export default function Rekap() {
       tanggalSubmit: String(it.waktuSubmit || it.tanggal || ''),
       kategori: catName(it.categoryId), subkategori: subName(it.subcategoryId),
     };
-    const rendered = templateWa ? renderTemplateTokens(templateWa, values, meta) : '';
-    const photosLine = it.folderDrive ? `*Dokumentasi (${it.jumlahFoto ?? 0} foto):*\n${it.folderDrive}` : (!templateWa && (it.jumlahFoto ?? 0) > 0 ? `*Dokumentasi:* ${it.jumlahFoto ?? 0} foto` : '');
-    if (rendered) return [header, rendered, footer, photosLine].filter(Boolean).join('\n\n');
+    const text = fields.length ? buildReportText(fields, values, subMeta?.format, meta) : '';
+    const photosLine = it.folderDrive ? `*Dokumentasi (${it.jumlahFoto ?? 0} foto):*\n${it.folderDrive}` : '';
+    if (text) return [text, photosLine].filter(Boolean).join('\n\n');
     return String(it.rawText || getVal(it, 'lokasi') || it.reportId || 'Laporan SADEWA');
   }, [subs, catName, subName]);
 
@@ -698,6 +659,11 @@ export default function Rekap() {
           </button>
           <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60">
             <Download className="w-4 h-4" />CSV
+          </button>
+          <button onClick={() => void syncSheet()} disabled={busy || loading || !items.length} title="Samakan isi Spreadsheet dengan data laporan"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700/60 disabled:opacity-50">
+            <TableProperties className="w-4 h-4" />Sinkron Sheet
+            {unsynced ? <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] tabular-nums text-amber-700 dark:text-amber-300" title={`${unsynced} laporan belum ada di Spreadsheet`}>{unsynced}</span> : null}
           </button>
           <button onClick={async () => {
             const ps = await loadPrintSet(catId || undefined, true);
@@ -962,38 +928,9 @@ export default function Rekap() {
         loadPrintSet={loadPrintSet}
       />
 
-      {/* Edit modal — kolom dari format */}
-      <Modal open={!!editItem} onClose={() => setEditItem(null)} title={`Edit Laporan ${editItem?.reportId || ''}`} icon={<Pencil className="w-4 h-4 text-amber-400" />} size="lg"
-        footer={<>
-          <button onClick={() => setEditItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button>
-          <button disabled={busy} onClick={saveEdit} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50"><Save className="w-4 h-4" />Simpan</button>
-        </>}
-      >
-        <div className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-3">
-            {editFields.map(f => {
-              const type = (f as any).type || 'text';
-              const val = editForm[f.key] || '';
-              const set = (v: string) => setEditForm(prev => ({ ...prev, [f.key]: v }));
-              return (
-                <label key={f.key} className={cn('block', type === 'multiline' && 'sm:col-span-2')}>
-                  <span className="text-[11px] font-semibold text-slate-500 uppercase">{f.label}</span>
-                  {type === 'multiline' ? (
-                    <textarea rows={3} value={val} onChange={e => set(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm custom-scrollbar focus:border-blue-500 focus:outline-none" />
-                  ) : type === 'date' ? (
-                    <DatePicker value={/^\d{4}-\d{2}-\d{2}$/.test(val) ? val : ''} onChange={set} className="mt-1" />
-                  ) : (
-                    <input type="text" value={val} onChange={e => set(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none" />
-                  )}
-                </label>
-              );
-            })}
-          </div>
-          {editItem?.folderDrive && <div className="text-xs text-slate-500">Folder Drive: <a className="text-blue-500 hover:underline" href={editItem.folderDrive} target="_blank" rel="noreferrer">buka</a></div>}
-        </div>
-      </Modal>
+      {editItem && (
+        <EditReportModal key={editItem.id} item={editItem} fields={editFields} token={token} onClose={() => setEditItem(null)} onChanged={() => void load()} onSaved={setMsg} />
+      )}
 
       {/* Trash confirm */}
       <Modal open={!!trashItem} onClose={() => setTrashItem(null)} title="Pindahkan ke Sampah" icon={<AlertTriangle className="w-4 h-4 text-amber-400" />} size="sm"
@@ -1001,7 +938,7 @@ export default function Rekap() {
           <button onClick={() => setTrashItem(null)} className="rounded-xl border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm font-semibold">Batal</button>
           <button disabled={busy} onClick={() => void doTrash()} className="rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Pindahkan ke Sampah</button>
         </>}>
-        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b>. File/folder Drive dicoba dipindahkan ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Laporan <b>{trashItem?.reportId}</b> akan dipindah ke <b>Sampah</b>. Barisnya hilang dari Spreadsheet dan fotonya pindah ke Sampah Drive. Pulihkan dari menu <b>Sampah</b>.</p>
       </Modal>
 
       <ImageLightbox open={lb.open} images={lb.images} index={lb.index} onClose={() => setLb(s => ({ ...s, open: false }))} onIndex={i => setLb(s => ({ ...s, index: i }))} />

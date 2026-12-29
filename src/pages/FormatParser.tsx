@@ -38,6 +38,7 @@ import {
   uniqueKey,
   validateFormat,
   FIELD_TYPE_LABEL,
+  defaultOptions,
   parseFormatImport,
   serializeFormatField,
 } from '@/features/format/lib/builder';
@@ -62,6 +63,7 @@ function defaultSample(field: FormatField): FieldValue {
     case 'datetime': return `${todayIso()}T07:30`;
     case 'location': return '-7.869500, 111.462000 — Pusat Kota Ponorogo';
     case 'number': return '1';
+    case 'table': return (field.options || []).map(o => `Contoh ${o.toLowerCase()}`).join(' | ');
     case 'multiline': return 'Uraian rincian kegiatan di lapangan…';
     default: return '';
   }
@@ -137,9 +139,10 @@ function FieldCard({
             value={field.type || 'text'}
             onChange={v => onPatch({
               type: v as FormatFieldType,
-              options: metaOf(v).needsOptions
-                ? (field.options?.length ? field.options : ['Opsi A', 'Opsi B', 'Opsi C'])
-                : undefined,
+              // Pilihan dan nama kolom tabel berbeda makna, jadi tidak dibawa saat berganti jenis.
+              options: field.options?.length && metaOf(v).needsOptions && (v === 'table') === (field.type === 'table')
+                ? field.options
+                : defaultOptions(v),
             })}
             options={FIELD_TYPE_META.map(m => ({ value: m.type, label: m.label }))}
             disabled={disabled}
@@ -201,7 +204,7 @@ function FieldCard({
         <div className="border-t border-slate-100 dark:border-slate-800 px-3 py-3 sm:px-4 bg-slate-50/60 dark:bg-slate-900/30">
           <label className="block">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Opsi pilihan (satu per baris — min. 1 opsi)
+              {field.type === 'table' ? 'Nama kolom tabel (satu per baris, minimal 1)' : 'Opsi pilihan (satu per baris, minimal 1)'}
             </span>
             <textarea
               rows={Math.min(10, Math.max(3, (field.options || []).length + 1))}
@@ -209,7 +212,7 @@ function FieldCard({
               onChange={e => onPatch({ options: e.target.value.split('\n') })}
               onBlur={e => onPatch({ options: e.target.value.split('\n').map(s => s.trim()).filter(Boolean) })}
               disabled={disabled}
-              placeholder={'Contoh:\nBaik\nCukup\nPerlu perbaikan'}
+              placeholder={field.type === 'table' ? 'Contoh:\nNama barang\nJumlah\nKondisi' : 'Contoh:\nBaik\nCukup\nPerlu perbaikan'}
               className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-2 text-xs custom-scrollbar focus:border-blue-500 focus:outline-none transition resize-y"
             />
             <p className="mt-0.5 text-[10px] text-slate-400">

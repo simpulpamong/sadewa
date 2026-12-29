@@ -2,11 +2,16 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "src/main.tsx",
-    "api/index.ts"
+    "src/engine/server/driveOps.ts",
+    "scripts/*.mjs",
+    "tests/*.test.ts",
+    "src/engine/tests/*.test.ts"
   ],
   "project": [
     "src/**/*.{ts,tsx}",
-    "api/**/*.ts"
+    "api/**/*.ts",
+    "scripts/*.mjs",
+    "tests/**/*.ts"
   ],
   "ignoreDependencies": [
     "tailwindcss"
@@ -14,5 +19,8 @@
   "ignoreBinaries": [
     "knip"
   ],
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    "src/engine/**": ["exports", "types"]
+  }
 }

@@ -1,10 +1,12 @@
-import type { Request, Response } from 'express';
+type ApiOk<T> = { success: true } & T;
+type ApiFail = { success: false; message: string; code?: string };
 
-export function ok<T extends object>(res: Response, data: T, status = 200) {
-  return res.status(status).json({ success: true, ...data });
+export function ok<T extends object>(data: T, status = 200) {
+  return { status, body: { success: true, ...data } as ApiOk<T> };
 }
-function fail(res: Response, message: string, status = 400, code?: string) {
-  return res.status(status).json({ success: false, message, code });
+
+function fail(message: string, status = 400, code?: string) {
+  return { status, body: { success: false, message, code } as ApiFail };
 }
 
 export class ApiError extends Error {
@@ -14,31 +16,32 @@ export class ApiError extends Error {
   }
 }
 
-export function toError(res: Response, error: unknown) {
-  if (error instanceof ApiError) return fail(res, error.message, error.status, error.code);
+function toErrorResponse(error: unknown) {
+  if (error instanceof ApiError) return fail(error.message, error.status, error.code);
   const message = error instanceof Error ? error.message : String(error);
   console.error('[api]', error);
-  return fail(res, `Kesalahan server: ${message}`, 500);
+  return fail(`Kesalahan server: ${message}`, 500);
 }
+
+export async function route(handler: () => Promise<any>) {
+  try {
+    return await handler();
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
 
 export function str(value: unknown, max = 500): string {
-  if (typeof value !== 'string') return '';
-  // Sanitasi sederhana: hapus tag HTML & karakter kontrol, potong panjang
-  return value
-    .replace(/<[^>]*>/g, '') // strip HTML tags (XSS)
-    // eslint-disable-next-line no-control-regex -- intentionally strips dangerous control chars
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
-    .trim()
-    .slice(0, max);
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-
-
-/** Rate limit sederhana per instance (parsial pada serverless). */
 const _rl = new Map<string, { n: number; reset: number }>();
-export function checkRateLimit(req: Request, bucket: string, limit: number, windowMs: number) {
-  const xf = String(req.headers['x-forwarded-for'] || '');
-  const ip = (xf.split(',')[0] || String(req.headers['x-real-ip'] || (req as any).ip || 'unknown')).trim().slice(0, 80);
+export function checkRateLimit(request: any, bucket: string, limit: number, windowMs: number) {
+  const headers = request.headers || {};
+  const get = (k: string) => (typeof request.headers?.get === 'function' ? request.headers.get(k) : headers[k] || headers[k.toLowerCase()]);
+  const xf = String(get('x-forwarded-for') || '');
+  const ip = (xf.split(',')[0] || String(get('x-real-ip') || '') || request.ip || 'unknown').trim().slice(0, 80);
   const key = `${bucket}:${ip}`;
   const now = Date.now();
   const cur = _rl.get(key);
@@ -48,7 +51,7 @@ export function checkRateLimit(req: Request, bucket: string, limit: number, wind
   if (_rl.size > 5000) { for (const [k, v] of _rl) if (v.reset <= now) _rl.delete(k); }
 }
 
-export function assertImageDataUrl(dataUrl: string): { mime: string } {
+export function assertImageDataUrl(dataUrl: string, _field = 'foto'): { mime: string } {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     throw new ApiError('Data foto tidak valid.', 400, 'invalid_photo');
   }
@@ -64,8 +67,4 @@ export function assertImageDataUrl(dataUrl: string): { mime: string } {
     if (!okSig) throw new ApiError('Isi file foto tidak valid.', 400, 'invalid_photo_signature');
   } catch (e) { if (e instanceof ApiError) throw e; throw new ApiError('Data foto tidak dapat dibaca.', 400, 'invalid_photo'); }
   return { mime: head[1] };
-}
-
-export function clamp(value: number, min: number, max: number) {
-  return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value))) : min;
 }

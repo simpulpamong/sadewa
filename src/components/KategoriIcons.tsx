@@ -667,8 +667,6 @@ export const GRUP = [
   { id: "gakda", nama: "Penegakan Perda (Gakda)" },
 ];
 
-export const getKategoriByGrup = (grup: string) => KATEGORI.filter((k) => k.grup === grup);
-
 // Pemetaan id numerik lama (1..10) ke id ikon terbaru, agar data lama tetap tampil.
 const LEGACY_NUMERIC_ICON: Record<string, string> = {
   '1': 'kebakaran',
@@ -689,24 +687,4 @@ export function getKategoriIcon(id?: string | number | null): IconComponent | nu
   if (!raw) return null;
   const key = LEGACY_NUMERIC_ICON[raw] || raw;
   return KATEGORI.find((item) => item.id === key)?.Icon || null;
-}
-
-export default function GaleriKategori() {
-  return (
-    <div style={{ padding: 16, fontFamily: "system-ui, sans-serif" }}>
-      {GRUP.map((g) => (
-        <section key={g.id}>
-          <h2>{g.nama}</h2>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))", gap: 16 }}>
-            {getKategoriByGrup(g.id).map(({ id, nama, Icon }) => (
-              <figure key={id} style={{ margin: 0, textAlign: "center", fontSize: 12 }}>
-                <Icon size={80} />
-                <figcaption>{nama}</figcaption>
-              </figure>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  );
 }

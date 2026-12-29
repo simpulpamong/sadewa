@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/icons/WhatsAppIcon';
 import { FormFieldCard, type FieldValue } from '@/components/form/FormFieldCard';
-import { renderTemplateTokens, formatFieldValue } from '@/features/input/lib/dynamicParse';
+import { isFilledValue } from '@/engine/formValues';
+import { buildReportText } from '@/engine/reportText';
 import { cn } from '@/lib/cn';
 import type { FormatField } from '@/types';
 
@@ -45,10 +46,6 @@ export function FormPreview({
 
   // Pesan WA dari nilai sampel
   const waPreview = useMemo(() => {
-    const flat: Record<string, string> = {};
-    for (const f of fields) {
-      flat[f.key] = formatFieldValue(f as any, samples[f.key]);
-    }
     const meta = {
       reportId: 'CONTOH-ID-' + new Date().toISOString().slice(2, 10).replace(/-/g, ''),
       jumlahFoto: '3',
@@ -57,26 +54,12 @@ export function FormPreview({
       kategori: catName || 'Kategori',
       subkategori: subName || 'Subkategori',
     };
-    if (waTemplate.trim()) {
-      const rendered = renderTemplateTokens(waTemplate, flat, meta);
-      if (rendered.trim()) return rendered;
-    }
     if (!displayFields.length) return 'Belum ada kolom untuk dirakit.';
-    const lines = displayFields
-      .map(f => {
-        const v = flat[f.key];
-        return v ? `*${f.label}:* ${v}` : null;
-      })
-      .filter(Boolean);
-    return lines.length ? lines.join('\n') : 'Isi kolom di atas untuk melihat pratinjau pesan WhatsApp.';
+    return buildReportText(fields, samples, { whatsappTemplate: waTemplate }, meta) || 'Isi kolom di atas untuk melihat pratinjau pesan WhatsApp.';
   }, [waTemplate, fields, displayFields, samples, catName, subName]);
 
   // Cek kelengkapan
-  const checklist = useMemo(() => displayFields.map(f => {
-    const v = samples[f.key];
-    const str = Array.isArray(v) ? v.join('') : String(v ?? '');
-    return { field: f, filled: !!str.trim() };
-  }), [displayFields, samples]);
+  const checklist = useMemo(() => displayFields.map(field => ({ field, filled: isFilledValue(samples[field.key]) })), [displayFields, samples]);
 
   const filledCount = checklist.filter(c => c.filled).length;
   const requiredMissing = checklist.filter(c => c.field.required && !c.filled).length;

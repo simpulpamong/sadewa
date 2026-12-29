@@ -11,13 +11,14 @@
  *   - select               : Dropdown
  *   - radio                : tombol-tombol pilihan eksklusif
  *   - checklist            : kotak centang berantai
+ *   - table                : tabel dengan baris bebas
  *   - photo / file         : placeholder info
  */
 
 import React, { useState } from 'react';
 import {
   AlignLeft, CalendarDays, CalendarClock, Camera, ChevronDown,
-  CircleDot, Hash, ListChecks, MapPin, Paperclip, Type, Clock,
+  CircleDot, Hash, ListChecks, MapPin, Paperclip, Table2, Type, Clock,
   Check, AlertCircle, Info,
 } from 'lucide-react';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -26,9 +27,13 @@ import { LocationPicker } from '@/components/ui/LocationPicker';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { cn } from '@/lib/cn';
 import type { FormatField } from '@/types';
+import { splitChoices } from '@/engine/fieldCodec';
+import { effectiveFieldType } from '@/engine/fields';
+import { isFilledValue, joinDateTime, splitDateTime, type FieldValue } from '@/engine/formValues';
+import { TableField } from './TableField';
 import { FIELD_TYPE_LABEL } from '@/features/format/lib/builder';
 
-export type FieldValue = string | string[];
+export type { FieldValue };
 
 export interface FormFieldControlProps {
   field: FormatField;
@@ -57,11 +62,6 @@ function asStr(v: FieldValue | undefined): string {
   if (Array.isArray(v)) return v.join(', ');
   return String(v ?? '');
 }
-function asList(v: FieldValue | undefined): string[] {
-  if (Array.isArray(v)) return v;
-  const s = String(v ?? '').trim();
-  return s ? s.split(',').map(x => x.trim()).filter(Boolean) : [];
-}
 function isoDate(raw: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : '';
 }
@@ -71,7 +71,7 @@ function isoTime(raw: string): string {
 
 export function FieldControl({ field, value, onChange, disabled }: FormFieldControlProps) {
   const [locOpen, setLocOpen] = useState(false);
-  const type = field.type || 'text';
+  const type = effectiveFieldType(field);
   const text = asStr(value);
   const set = (v: string) => onChange(v);
 
@@ -105,13 +105,11 @@ export function FieldControl({ field, value, onChange, disabled }: FormFieldCont
       );
 
     case 'datetime': {
-      const parts = text.split(/[T ]+/);
-      const d = parts[0] || '';
-      const t = parts[1] || '';
+      const { date: d, time: t } = splitDateTime(text);
       return (
         <div className="grid gap-2 sm:grid-cols-2">
-          <DatePicker value={isoDate(d)} onChange={v => set([v, t].filter(Boolean).join('T'))} disabled={disabled} placeholder="Tanggal" />
-          <TimePicker value={isoTime(t)} onChange={v => set([d, v].filter(Boolean).join('T'))} disabled={disabled} placeholder="Jam WIB" />
+          <DatePicker value={isoDate(d)} onChange={v => set(joinDateTime(v, t))} disabled={disabled} placeholder="Tanggal" />
+          <TimePicker value={isoTime(t)} onChange={v => set(joinDateTime(d, v))} disabled={disabled} placeholder="Jam WIB" />
         </div>
       );
     }
@@ -153,7 +151,7 @@ export function FieldControl({ field, value, onChange, disabled }: FormFieldCont
 
     case 'checklist': {
       const opts = field.options || [];
-      const chosen = asList(value);
+      const chosen = splitChoices(value, opts);
       if (!opts.length) return <p className="text-xs text-slate-400 italic">Belum ada opsi — tambahkan pada pengaturan kolom di Format &amp; Parser.</p>;
       const toggle = (o: string) => {
         const next = chosen.includes(o) ? chosen.filter(x => x !== o) : [...chosen, o];
@@ -180,6 +178,9 @@ export function FieldControl({ field, value, onChange, disabled }: FormFieldCont
         </div>
       );
     }
+
+    case 'table':
+      return <TableField label={field.label} columns={field.options || []} value={text} disabled={disabled} onChange={set} />;
 
     case 'location': {
       const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/.exec(text.trim());
@@ -250,6 +251,7 @@ function getFieldIcon(type?: string): React.ComponentType<{ className?: string }
     case 'select': return ChevronDown;
     case 'radio': return CircleDot;
     case 'checklist': return ListChecks;
+    case 'table': return Table2;
     case 'location': return MapPin;
     case 'photo': return Camera;
     case 'file': return Paperclip;
@@ -259,8 +261,9 @@ function getFieldIcon(type?: string): React.ComponentType<{ className?: string }
 
 /** Kartu kolom bergaya Google Form: label, tanda wajib, helper, kontrol. */
 export function FormFieldCard({ field, value, onChange, disabled, index, compact }: FormFieldCardProps) {
-  const Icon = getFieldIcon(field.type);
-  const typeLbl = FIELD_TYPE_LABEL[field.type || 'text'] || field.type || 'teks';
+  const type = effectiveFieldType(field);
+  const Icon = getFieldIcon(type);
+  const typeLbl = FIELD_TYPE_LABEL[type] || type;
 
   if (compact) {
     return (
@@ -311,7 +314,7 @@ export function FormFieldCard({ field, value, onChange, disabled, index, compact
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">{typeLbl}</span>
-        {field.required && !asStr(value).trim() ? (
+        {field.required && !isFilledValue(value) ? (
           <span className="inline-flex items-center gap-1 text-[11px] text-amber-500">
             <AlertCircle className="h-3 w-3" />Wajib diisi
           </span>

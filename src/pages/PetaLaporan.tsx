@@ -3,6 +3,7 @@ import {
   MapPinned, Layers, Maximize2, Minimize2, Navigation, Crosshair, Plus, Minus,
   Info, RefreshCw, Filter, ExternalLink, FolderOpen, Calendar, User, MapPin as Pin, Route, 
 } from 'lucide-react';
+import { inDateRange } from '@/lib/reportTime';
 import { api } from '@/lib/api';
 import { useAuth, authHeaders } from '@/context/AuthContext';
 import { cn } from '@/lib/cn';
@@ -79,18 +80,6 @@ function pointInGeoJson(lng: number, lat: number, geo: any): boolean {
   return false;
 }
 
-function inRange(it: any, range: { start: string; end: string }): boolean {
-  if (!range.start && !range.end) return true;
-  const raw = it.waktuSubmit || it.tanggal || (it.createdAt?.toDate ? it.createdAt.toDate().toISOString() : '');
-  const ms = Date.parse(raw);
-  if (!Number.isFinite(ms)) return true;
-  const d = new Date(ms);
-  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  if (range.start && day < range.start) return false;
-  if (range.end && day > range.end) return false;
-  return true;
-}
-
 export default function PetaLaporan() {
   const { token, isSuper, user } = useAuth();
   const [cats, setCats] = useState<ReportCategory[]>([]);
@@ -137,7 +126,7 @@ export default function PetaLaporan() {
       if (subId) q.set('subcategoryId', subId);
       const r = await api<{ success: true; items: any[] }>(`/api/admin/rekap?${q}`, { headers: authHeaders(token) });
       let outside = 0;
-      const pts = (r.items || []).filter((it: any) => inRange(it, dateRange)).map((it: any): Point | null => {
+      const pts = (r.items || []).filter((it: any) => inDateRange(it, dateRange.start, dateRange.end)).map((it: any): Point | null => {
         const lat = Number(it.lat ?? it.latitude); const lng = Number(it.lng ?? it.longitude);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
         if (!isInEastJava(lat, lng)) { outside += 1; return null; }

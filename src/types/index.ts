@@ -1,3 +1,5 @@
+import type { FieldType } from '../engine/fieldCodec';
+
 export type Role = 'superadmin' | 'admin';
 
 export interface AdminUser {
@@ -43,19 +45,7 @@ export interface ReportCategory {
   updatedAt?: number;
 }
 
-export type FormatFieldType =
-  | 'text'
-  | 'number'
-  | 'date'
-  | 'time'
-  | 'datetime'
-  | 'multiline'
-  | 'location'
-  | 'photo'
-  | 'file'
-  | 'select'
-  | 'radio'
-  | 'checklist';
+export type FormatFieldType = FieldType;
 
 export interface FormatField {
   /** ID lokal stabil untuk rendering UI (tidak dipakai parser). */
@@ -68,7 +58,7 @@ export interface FormatField {
   /** Input control used in the structured report form. */
   type?: FormatFieldType;
   placeholder?: string;
-  /** Daftar pilihan untuk tipe `select`, `radio`, dan `checklist`. */
+  /** Pilihan untuk `select`, `radio`, `checklist`; nama kolom untuk `table`. */
   options?: string[];
   /** Teks bantuan singkat di bawah kontrol (seperti description Google Form). */
   helper?: string;
