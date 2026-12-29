@@ -17,7 +17,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Save, Wand2, Plus, Trash2, Copy, ArrowUp, ArrowDown, Loader2, RefreshCw,
   Sparkles, Download, Upload,
-  Settings2, LayoutList, Hash, CalendarDays, Clock,
+  LayoutList, Hash, CalendarDays, Clock,
   CalendarClock, ChevronDown, CircleDot, ListChecks, MapPin, Camera, Paperclip,
   AlignLeft, Type, X,
 } from 'lucide-react';
@@ -90,8 +90,6 @@ function getTypeIcon(type?: string): React.ComponentType<{ className?: string }>
 interface FieldCardProps {
   field: FormatField;
   index: number;
-  expanded: boolean;
-  onToggleExpand: () => void;
   onPatch: (patch: Partial<FormatField>) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -105,7 +103,7 @@ interface FieldCardProps {
 }
 
 function FieldCard({
-  field, index: _index, expanded, onToggleExpand,
+  field, index: _index,
   onPatch, onRemove, onDuplicate, onMoveUp, onMoveDown, onRekey, onAutoAlias,
   isFirst, isLast, disabled,
 }: FieldCardProps) {
@@ -194,11 +192,6 @@ function FieldCard({
           className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-400 hover:text-violet-500 transition">
           <Wand2 className="h-3.5 w-3.5" />
         </button>
-        <span className="ml-auto text-[10px] font-semibold text-slate-400 uppercase tracking-wide">{typeLbl}</span>
-        <button type="button" onClick={onToggleExpand}
-          className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:text-blue-500 transition inline-flex items-center gap-1">
-          <Settings2 className="h-3 w-3" />{expanded ? 'Tutup' : 'Detail'}
-        </button>
       </div>
 
       {/* Opsi (selalu tampil untuk tipe pilihan) */}
@@ -224,51 +217,6 @@ function FieldCard({
         </div>
       )}
 
-      {/* Detail ekspanded */}
-      {expanded && (
-        <div className="border-t border-slate-100 dark:border-slate-800 px-3 py-3 sm:px-4 space-y-3 bg-slate-50/60 dark:bg-slate-900/30">
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            {/* Alias parser */}
-            <label className="block sm:col-span-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Alias parser (pisah koma) — variasi label pada teks WA lama
-              </span>
-              <input
-                value={(field.aliases || []).join(', ')}
-                onChange={e => onPatch({ aliases: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })}
-                disabled={disabled}
-                placeholder="mis: LABEL ALTERNATIF, Label Lain"
-                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-2 text-xs focus:border-blue-500 focus:outline-none transition"
-              />
-              <p className="mt-0.5 text-[10px] text-slate-400">Parser memakai semua alias ini untuk mencocokkan teks laporan yang dikirim lewat WhatsApp.</p>
-            </label>
-
-            {/* Placeholder */}
-            <label className="block">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Teks panduan (placeholder)</span>
-              <input
-                value={field.placeholder || ''}
-                onChange={e => onPatch({ placeholder: e.target.value })}
-                disabled={disabled}
-                placeholder="mis: Isi nama jalan/dukuh…"
-                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-2 text-xs focus:border-blue-500 focus:outline-none transition"
-              />
-            </label>
-
-            {/* Helper */}
-            <label className="block">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Teks bantuan (di bawah kontrol)</span>
-              <input
-                value={field.helper || ''}
-                onChange={e => onPatch({ helper: e.target.value })}
-                disabled={disabled}
-                placeholder="mis: Contoh: Jl. Pahlawan No.3 Rt.01"
-                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B1120] px-2.5 py-2 text-xs focus:border-blue-500 focus:outline-none transition"
-              />
-            </label>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -293,7 +241,6 @@ export default function FormatParser() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [samples, setSamples] = useState<SampleMap>({});
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -374,7 +321,6 @@ export default function FormatParser() {
     const tpl = (h || ftr) ? [h, rawTpl.trim(), ftr].filter(Boolean).join('\n\n') : rawTpl;
     setWaTemplate(tpl);
     setHeaderFooter({ header: '', footer: '' });
-    setExpanded({});
     setMsg('');
     setSamples(Object.fromEntries(f.map(x => [x.key, defaultSample(x)])));
   }, [sel, subs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -696,8 +642,6 @@ export default function FormatParser() {
                     key={`${f.key}-${i}`}
                     field={f}
                     index={i + 1}
-                    expanded={!!expanded[i]}
-                    onToggleExpand={() => setExpanded(p => ({ ...p, [i]: !p[i] }))}
                     onPatch={patch => patchField(i, patch)}
                     onRemove={() => removeField(i)}
                     onDuplicate={() => duplicateField(i)}
