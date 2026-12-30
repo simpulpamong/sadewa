@@ -22,7 +22,7 @@ export function TableField({ label, columns, value, disabled, onChange }: Props)
 
   return (
     <div role="group" aria-label={label}>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 custom-scrollbar">
+      <div className="relative overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 custom-scrollbar">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 text-left text-xs font-semibold text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">

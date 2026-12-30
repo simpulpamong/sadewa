@@ -20,7 +20,6 @@ export interface ReportNotification {
   categoryName?: string;
   subcategoryName?: string;
   lokasi?: string;
-  pelapor?: string;
   waktuSubmit?: string;
   jumlahFoto?: number;
   hasGps?: boolean;
@@ -76,7 +75,6 @@ export function useNotifications(token: string | null): NotificationState {
           categoryName: it.categoryName,
           subcategoryName: it.subcategoryName,
           lokasi: it.lokasi,
-          pelapor: it.pelapor,
           waktuSubmit: it.waktuSubmit,
           jumlahFoto: it.jumlahFoto,
           hasGps: Number.isFinite(latv) && Number.isFinite(lngv),

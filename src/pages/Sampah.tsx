@@ -21,7 +21,6 @@ interface TrashItem {
   categoryId?: string;
   subcategoryId?: string;
   lokasi?: string;
-  pelapor?: string;
   tanggal?: string;
   waktuSubmit?: string;
   deletedAt?: string | number;
@@ -249,7 +248,6 @@ export default function Sampah() {
                     </td>
                     <td className="px-4 py-3 max-w-[220px]">
                       <div className="truncate text-slate-700 dark:text-slate-200" title={it.lokasi}>{it.lokasi || '-'}</div>
-                      {it.pelapor && <div className="truncate text-[11px] text-slate-500">{it.pelapor}</div>}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1">

@@ -607,7 +607,6 @@ async function createApp(): Promise<express.Express> {
       };
       const placeholder = safeStr(raw?.placeholder, 160);
       const helper = safeStr(raw?.helper, 240);
-      if (['lokasi', 'tanggal', 'pelapor'].includes(raw?.role) && !fields.some(f => f.role === raw.role)) field.role = raw.role;
       if (placeholder) field.placeholder = placeholder;
       if (helper) field.helper = helper;
       if (['select','radio','checklist','table'].includes(type) && options.length) field.options = options;
@@ -882,7 +881,7 @@ out.order = Math.max(0, Math.min(9999, Number(b?.order) || 0));
       const trashCount = (trashSnap ? trashSnap.docs.map(d=>d.data()) : []).filter((r:any)=> req.session.role==='superadmin' || allowed.has(r.categoryId)).length;
       const byCategory = cats.map(c => ({ id:c.id, name:c.name, total: reports.filter(r=>r.categoryId===c.id).length }));
       const bySub = subs.map(s => ({ id:s.id, name:s.name, categoryId:s.categoryId, total: reports.filter(r=>r.subcategoryId===s.id).length }));
-      const recent = reports.slice(0, 12).map(r => ({ id:r.id, reportId:r.reportId, categoryId:r.categoryId, subcategoryId:r.subcategoryId, lokasi:r.lokasi, pelapor:r.pelapor, waktuSubmit:r.waktuSubmit, status:r.status, jumlahFoto:r.jumlahFoto, hasGps: Number.isFinite(Number(r.lat??r.latitude)) }));
+      const recent = reports.slice(0, 12).map(r => ({ id:r.id, reportId:r.reportId, categoryId:r.categoryId, subcategoryId:r.subcategoryId, lokasi:r.lokasi, waktuSubmit:r.waktuSubmit, status:r.status, jumlahFoto:r.jumlahFoto, hasGps: Number.isFinite(Number(r.lat??r.latitude)) }));
       const trend7 = Array.from({ length: 7 }, (_, i) => {
         const d = new Date(now - (6 - i) * dayMs);
         const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

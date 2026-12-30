@@ -14,7 +14,6 @@ import {
   ListChecks, MapPin, Table2, Type, Clock,
   type LucideIcon,
 } from 'lucide-react';
-import type { FieldRole } from '@/engine/fieldCodec';
 import type { FormatField, FormatFieldType } from '@/types';
 
 /* -------------------------------------------------------------------------- */
@@ -33,21 +32,14 @@ export const FIELD_TYPE_META: FieldTypeMeta[] = [
   { type: 'text', label: 'Teks singkat', hint: 'Satu baris jawaban singkat.', icon: Type, needsOptions: false },
   { type: 'multiline', label: 'Paragraf', hint: 'Jawaban panjang, boleh beberapa baris.', icon: AlignLeft, needsOptions: false },
   { type: 'number', label: 'Angka', hint: 'Jawaban numerik (jumlah, ukuran).', icon: Hash, needsOptions: false },
-  { type: 'date', label: 'Tanggal', hint: 'Kalender (date picker).', icon: CalendarDays, needsOptions: false },
+  { type: 'date', label: 'Tanggal', hint: 'Pilih dari kalender.', icon: CalendarDays, needsOptions: false },
   { type: 'time', label: 'Jam', hint: 'Pemilih jam WIB.', icon: Clock, needsOptions: false },
-  { type: 'datetime', label: 'Tanggal & jam', hint: 'Kalender lalu pemilih jam.', icon: CalendarClock, needsOptions: false },
+  { type: 'datetime', label: 'Tanggal & jam', hint: 'Pilih tanggal lalu jam.', icon: CalendarClock, needsOptions: false },
   { type: 'select', label: 'Dropdown', hint: 'Satu pilihan dari daftar.', icon: ChevronDown, needsOptions: true },
   { type: 'radio', label: 'Pilihan (radio)', hint: 'Pilih satu dari opsi.', icon: CircleDot, needsOptions: true },
   { type: 'checklist', label: 'Checklist', hint: 'Centang beberapa sekaligus.', icon: ListChecks, needsOptions: true },
   { type: 'table', label: 'Tabel', hint: 'Baris bebas dengan kolom yang Anda tentukan.', icon: Table2, needsOptions: true },
-  { type: 'location', label: 'Lokasi (peta)', hint: 'Koordinat + reverse geocoding OSM.', icon: MapPin, needsOptions: false },
-];
-
-/** Peran yang bisa diberikan admin kepada satu kolom. */
-export const ROLES: { value: FieldRole; label: string }[] = [
-  { value: 'lokasi', label: 'Peran: Lokasi' },
-  { value: 'tanggal', label: 'Peran: Tanggal' },
-  { value: 'pelapor', label: 'Peran: Pelapor' },
+  { type: 'location', label: 'Lokasi (peta)', hint: 'Titik di peta beserta alamatnya.', icon: MapPin, needsOptions: false },
 ];
 
 export const FIELD_TYPE_LABEL: Record<FormatFieldType, string> = Object.fromEntries(
@@ -203,7 +195,6 @@ export function serializeFormatField(field: FormatField): Record<string, any> {
     required: Boolean(field.required),
     type: field.type || 'text',
   };
-  if (field.role) out.role = field.role;
   if (field.placeholder && String(field.placeholder).trim()) out.placeholder = String(field.placeholder);
   if (field.helper && String(field.helper).trim()) out.helper = String(field.helper);
   if (metaOf(field.type).needsOptions) {
@@ -242,7 +233,6 @@ export function normalizeImportedField(raw: any, index: number, seenKeys: Set<st
     aliases,
     required,
     type,
-    role: ROLES.some(r => r.value === raw.role) ? raw.role : undefined,
     options: metaOf(type).needsOptions ? options : undefined,
     placeholder: typeof raw.placeholder === 'string' ? raw.placeholder : '',
     helper: typeof raw.helper === 'string' ? raw.helper : '',

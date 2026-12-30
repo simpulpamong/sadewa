@@ -234,7 +234,7 @@ test('laporan tetap memakai formatnya setelah subkategori dihapus', async () => 
   assert.equal(cellOf('KEBAKARAN (2)', id, 'Dampak'), 'Gudang');
 });
 
-test('peran kolom mengisi data umum, dan subkategori tanpa format menolak laporan', async () => {
+test('jenis kolom mengisi data umum, dan subkategori tanpa format menolak laporan', async () => {
   const subs = state.docs.get('report_subcategories')!;
   subs.set('sub9', { name: 'Bebas', slug: 'bebas', categoryId: 'cat1', order: 9, active: true, format: { template: '', fields: [], version: 1 } });
   const send = (values: Record<string, string>, formatVersion: number) => sendReport(`${app.url}/api/admin/sadewa`,
@@ -242,12 +242,19 @@ test('peran kolom mengisi data umum, dan subkategori tanpa format menolak lapora
   await new Promise(resolve => setTimeout(resolve, 2_100)); // cache konfigurasi server 2 detik
   await assert.rejects(send({ apa: 'x' }, 1), /belum diatur admin/);
 
-  const fields = [{ key: 'titik', label: 'Di Mana', type: 'text', role: 'lokasi' }, { key: 'ketua', label: 'Ketua Tim', type: 'text', role: 'pelapor' }, { key: 'lain', label: 'Lain', type: 'text', role: 'pelapor' }];
+  const fields = [{ key: 'titik', label: 'Di Mana', type: 'location' }, { key: 'lokasi', label: 'Lokasi', type: 'text', role: 'lokasi' }];
   const saved = await call('PUT', '/api/admin/subcategories/sub9', { format: { template: '', fields, version: 1 } });
   assert.equal(saved.status, 200, saved.body.message);
-  assert.deepEqual(subs.get('sub9').format.fields.map((f: any) => f.role), ['lokasi', 'pelapor', undefined], 'satu peran untuk satu kolom');
-  const { reportId } = await send({ titik: 'Pasar', ketua: 'Suyatno', lain: 'Y' }, saved.body.version);
+  assert.ok(subs.get('sub9').format.fields.every((f: any) => !('role' in f)), 'peran dari format lama tidak disimpan lagi');
+  const { reportId } = await send({ titik: 'Pasar', lokasi: 'Dapur' }, saved.body.version);
   const doc = reportDoc(reportId);
-  assert.deepEqual([doc.lokasi, doc.tanggal, doc.pelapor], ['Pasar', '', 'Suyatno']);
+  assert.deepEqual([doc.lokasi, doc.tanggal], ['Pasar', '']);
+
+  // Laporan lama yang data umumnya berasal dari kolom teks.
+  Object.assign(doc, { tanggal: 'Dapur', pelapor: 'Budi' });
+  assert.equal((await call('PUT', `/api/admin/rekap/${reportId}`, { values: { titik: 'Alun-alun' } })).status, 200);
+  assert.deepEqual([reportDoc(reportId).lokasi, reportDoc(reportId).tanggal, 'pelapor' in reportDoc(reportId)], ['Alun-alun', 'Dapur', false]);
+  assert.equal((await call('PUT', `/api/admin/rekap/${reportId}`, { values: { lokasi: 'Gudang' } })).status, 200);
+  assert.equal(reportDoc(reportId).tanggal, '', 'data umum yang isiannya sudah diganti tidak dipertahankan');
   assert.ok(!('parsed' in doc) && !('kronologi' in doc));
 });

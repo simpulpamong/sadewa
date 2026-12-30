@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MapPinned, Layers, Maximize2, Minimize2, Navigation, Crosshair, Plus, Minus,
-  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Calendar, User, MapPin as Pin, Route, 
+  Info, RefreshCw, Filter, ExternalLink, FolderOpen, Calendar, MapPin as Pin, Route, 
 } from 'lucide-react';
 import { inDateRange } from '@/lib/reportTime';
 import { api } from '@/lib/api';
@@ -39,7 +39,7 @@ function esc(s: string) { return String(s || '').replace(/&/g, '&amp;').replace(
 
 type Point = {
   id: string; lat: number; lng: number; reportId?: string; categoryId?: string; subcategoryId?: string;
-  categoryName?: string; subcategoryName?: string; lokasi?: string; pelapor?: string; tanggal?: string;
+  categoryName?: string; subcategoryName?: string; lokasi?: string; tanggal?: string;
   waktuSubmit?: string; jumlahFoto?: number; folderDrive?: string; alamatFoto?: string; waktuFoto?: string;
   googleMaps?: string; photos?: any[]; status?: string;
 };
@@ -134,7 +134,7 @@ export default function PetaLaporan() {
           id: it.id, lat, lng, reportId: it.reportId, categoryId: it.categoryId, subcategoryId: it.subcategoryId,
           categoryName: it.categoryName || cats.find((c) => c.id === it.categoryId)?.name,
           subcategoryName: it.subcategoryName || subs.find((s) => s.id === it.subcategoryId)?.name,
-          lokasi: it.lokasi, pelapor: it.pelapor, tanggal: it.tanggal, waktuSubmit: it.waktuSubmit,
+          lokasi: it.lokasi, tanggal: it.tanggal, waktuSubmit: it.waktuSubmit,
           jumlahFoto: it.jumlahFoto, folderDrive: it.folderDrive, alamatFoto: it.alamatFoto, waktuFoto: it.waktuFoto,
           googleMaps: it.googleMaps, photos: it.photos, status: it.status,
         };
@@ -206,7 +206,6 @@ export default function PetaLaporan() {
           ${areaBadge}
           <div style="font-size:11px;color:#334155"><b>Lokasi:</b> ${esc(p.lokasi || '-')}</div>
           <div style="font-size:11px;color:#334155"><b>Tanggal:</b> ${esc(p.tanggal || p.waktuSubmit || '-')}</div>
-          <div style="font-size:11px;color:#334155"><b>Pelapor:</b> ${esc(p.pelapor || '-')}</div>
           <div style="font-size:11px;color:#334155"><b>Foto:</b> ${Number(p.jumlahFoto || 0)} foto</div>
         </div>`;
       m.bindTooltip(tip, { direction: 'top', offset: [0, -8], opacity: 1, className: 'sa-map-tooltip' });
@@ -409,7 +408,6 @@ export default function PetaLaporan() {
             <div className="grid gap-2 sm:grid-cols-2">
               <InfoRow icon={Pin} label="Lokasi" value={selected.lokasi} />
               <InfoRow icon={Calendar} label="Tanggal / Waktu" value={selected.tanggal || selected.waktuSubmit} />
-              <InfoRow icon={User} label="Pelapor" value={selected.pelapor} />
               <InfoRow icon={Navigation} label="Koordinat" value={`${selected.lat.toFixed(6)}, ${selected.lng.toFixed(6)}`} mono />
               <InfoRow icon={Pin} label="Area" value={ponorogoGeo ? (pointInGeoJson(selected.lng, selected.lat, ponorogoGeo) ? 'Dalam wilayah Ponorogo' : 'Luar wilayah Ponorogo (Jawa Timur)') : 'Memuat batas wilayah…'} />
             </div>

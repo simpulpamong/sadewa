@@ -14,7 +14,7 @@ import { Dropdown, DateRangePicker, Modal, ImageLightbox, useDialog, type Lightb
 import { buildBeritaAcara, buildBeritaAcaraBulk, buildRekap, DEFAULT_PRINT_SETTINGS, mergePrintSettings, type PrintOptions } from '@/lib/cetak';
 import { PrintPreviewModal, type PrintDoc } from '@/components/PrintPreviewModal';
 import { EditReportModal } from '@/features/report/EditReportModal';
-import { formatFieldValue, type FieldRole, type FormatConfig } from '@/engine/fieldCodec';
+import { formatFieldValue, type FormatConfig } from '@/engine/fieldCodec';
 import { buildReportText } from '@/engine/reportText';
 import { reportMillis } from '@/lib/reportTime';
 import { syncNote, type SideEffects } from '@/lib/syncNote';
@@ -27,18 +27,17 @@ type FormatMap = Record<string, Record<number, FormatConfig>>;
 type SortKey = 'waktuSubmit' | 'reportId' | 'lokasi' | '';
 type SortDir = 'asc' | 'desc';
 
-type Column = { key: string; label: string; type?: string; role?: FieldRole };
+type Column = { key: string; label: string; type?: string; common?: boolean };
 
-/** Kolom bersama untuk daftar lintas format, diisi dari peran kolom yang dipilih admin. */
+/** Kolom bersama untuk daftar lintas format, diisi dari kolom berjenis lokasi dan tanggal. */
 const COMMON_COLUMNS: Column[] = [
-  { key: 'lokasi', label: 'Lokasi', type: 'location', role: 'lokasi' },
-  { key: 'tanggal', label: 'Tanggal', type: 'date', role: 'tanggal' },
-  { key: 'pelapor', label: 'Pelapor', role: 'pelapor' },
+  { key: 'lokasi', label: 'Lokasi', type: 'location', common: true },
+  { key: 'tanggal', label: 'Tanggal', type: 'date', common: true },
 ];
 
 function getVal(it: RekapItem, column: Column): string {
   // Laporan sebelum ada `dynamicValues` menyimpan isian di akar dokumen.
-  const source = column.role ? it : it.dynamicValues || it.parsed?.dynamic || it;
+  const source = column.common ? it : it.dynamicValues || it.parsed?.dynamic || it;
   const value = source[column.key];
   if (value === null || value === undefined) return '';
   return formatFieldValue({ key: column.key, type: column.type }, value);
@@ -376,7 +375,7 @@ export default function Rekap() {
     if (q.trim()) {
       const needle = q.trim().toLowerCase();
       rows = rows.filter(it =>
-        [it.reportId, it.lokasi, it.pelapor, it.tanggal, catName(it.categoryId), subName(it.subcategoryId), it.status]
+        [it.reportId, it.lokasi, it.tanggal, catName(it.categoryId), subName(it.subcategoryId), it.status, ...Object.values(answersOf(it))]
           .filter(Boolean).join(' ').toLowerCase().includes(needle)
         || formatFields.some(f => getVal(it, f).toLowerCase().includes(needle))
       );
@@ -676,7 +675,7 @@ export default function Rekap() {
           <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">Cari</span>
           <div className="mt-0.5 relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="ID, lokasi, pelapor…"
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="ID, lokasi, isi laporan…"
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] py-2 pl-8 pr-3 text-sm focus:border-blue-500 focus:outline-none" />
           </div>
         </div>

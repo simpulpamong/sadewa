@@ -35,7 +35,6 @@ export interface ReportPoint {
   categoryId?: string;
   subcategoryId?: string;
   lokasi?: string;
-  pelapor?: string;
   tanggal?: string;
   waktuSubmit?: string;
   createdAt?: number | string;
@@ -141,7 +140,6 @@ export default function MapCanvas({ reportPoints = [] }: { reportPoints?: Report
                 ) : null}
                 <div style={{ color: '#475569' }}>
                   {r.tanggal || r.waktuSubmit ? <div><b>Waktu:</b> {esc(r.tanggal || r.waktuSubmit || '')}</div> : null}
-                  {r.pelapor ? <div><b>Pelapor:</b> {esc(r.pelapor)}</div> : null}
                   {r.status ? <div><b>Status:</b> {esc(r.status)}</div> : null}
                   {r.jumlahFoto ? <div style={{ display:'inline-flex', alignItems:'center', gap:4 }}><b>Foto:</b> {r.jumlahFoto}</div> : null}
                   <div><b>Koordinat:</b> {r.lat.toFixed(6)}, {r.lng.toFixed(6)}</div>

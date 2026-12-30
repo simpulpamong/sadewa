@@ -1,4 +1,4 @@
-import type { FieldRole, FieldType } from '../engine/fieldCodec';
+import type { FieldType } from '../engine/fieldCodec';
 
 export type Role = 'superadmin' | 'admin';
 
@@ -57,8 +57,6 @@ export interface FormatField {
   required?: boolean;
   /** Input control used in the structured report form. */
   type?: FormatFieldType;
-  /** Peran kolom di daftar Rekap, peta, dan folder Drive. */
-  role?: FieldRole;
   placeholder?: string;
   /** Pilihan untuk `select`, `radio`, `checklist`; nama kolom untuk `table`. */
   options?: string[];

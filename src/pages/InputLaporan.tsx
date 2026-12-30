@@ -27,7 +27,7 @@ import { extractOcrCoordinates, releaseOcrWorker } from '@/features/input/lib/oc
 import { formatSizeKB, stampCompact } from '@/features/input/lib/format';
 import type { ExifData, GeoAddress, GpsPoint } from '@/features/input/lib/types';
 import type { FormatConfig } from '@/engine/fieldCodec';
-import { answersFromText, roleField } from '@/engine/answers';
+import { answersFromText, mainLocationField } from '@/engine/answers';
 import { configuredFields, visibleFormFields } from '@/engine/fields';
 import {
   buildFormText, createInitialValues, extractCoords, isFilledValue, valuesFrom,
@@ -227,7 +227,7 @@ export default function InputLaporan({ onDone, embedded = false }: { onDone?: ()
   const format: FormatConfig | null = sub?.format || null;
   const fields = useMemo(() => configuredFields(format), [format]);
   const formFields = useMemo(() => visibleFormFields(fields), [fields]);
-  const locationField = useMemo(() => roleField(fields, 'lokasi'), [fields]);
+  const locationField = useMemo(() => mainLocationField(fields), [fields]);
 
   /* ----- Pre-isi nilai kolom saat subkategori berganti / restore draft ----- */
   const skipDraftSave = useRef(false);

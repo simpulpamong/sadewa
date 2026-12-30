@@ -134,6 +134,10 @@ async function editReport(req: Request) {
     };
     const { values, missing } = readAnswers(format.fields, input);
     const summary = summarize(format.fields, values);
+    // Format tanpa kolom berjenis lokasi atau tanggal: data umum lama dipertahankan selama masih sama dengan isiannya.
+    for (const key of ['lokasi', 'tanggal'] as const) {
+      if (!summary[key] && doc[key] && Object.values(values).includes(doc[key])) summary[key] = doc[key];
+    }
     if (missing.length) throw new ApiError(`Data laporan belum lengkap: ${missing.map(m => m.label).join(', ')}.`, 400, 'incomplete_report');
     const patch: Record<string, any> = {
       ...summary,
@@ -145,6 +149,7 @@ async function editReport(req: Request) {
     };
     // Hasil tebakan parser lama sudah digantikan `dynamicValues`.
     if ('parsed' in doc) patch.parsed = FieldValue.delete();
+    if ('pelapor' in doc) patch.pelapor = FieldValue.delete();
     return patch;
   });
   const sheet = await syncToSheet([{ doc: saved, fields: sheetFieldsFor(saved, versions, format) }]);
@@ -175,7 +180,7 @@ async function uploadFor(doc: Report, foto: any, index: number): Promise<{ photo
     driveFolder: own?.driveFolder || String(doc.subcategoryName || 'LAPORAN').toUpperCase(),
     driveRootFolderId: own?.driveRootFolderId || inherited?.driveRootFolderId,
     // Bagian acak menjamin berkas baru, sehingga membuang foto lama tidak pernah mengenai penggantinya.
-    fileName: buildPhotoFileName({ source, date, person: doc.pelapor, index, mime, digest: crypto.randomBytes(4).toString('hex') }),
+    fileName: buildPhotoFileName({ source, date, index, mime, digest: crypto.randomBytes(4).toString('hex') }),
     mime, dataUrl,
   });
   return {

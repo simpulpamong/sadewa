@@ -354,7 +354,6 @@ function buildBeritaAcaraBody(it: AnyItem, meta: BeritaAcaraMeta, ps: PrintSetti
     rows.push(
       ['Lokasi', it.lokasi],
       ['Tanggal', it.tanggal],
-      ['Pelapor', it.pelapor],
     );
     if (hasGps) rows.push(['Koordinat (GPS/EXIF)', `${lat.toFixed(6)}, ${lng.toFixed(6)}`]);
     if (photos.length) rows.push(['Dokumentasi Foto', `${photos.length} file${it.folderDrive ? ' (folder Drive tersedia)' : ''}`]);

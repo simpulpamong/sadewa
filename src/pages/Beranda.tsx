@@ -353,7 +353,7 @@ export default function Beranda() {
               <tr>
                 <th className="text-left px-4 sm:px-5 py-3 font-semibold">Waktu</th>
                 <th className="text-left px-4 py-3 font-semibold">ID / Kategori</th>
-                <th className="text-left px-4 py-3 font-semibold">Lokasi / Pelapor</th>
+                <th className="text-left px-4 py-3 font-semibold">Lokasi</th>
                 <th className="text-left px-4 py-3 font-semibold">Info</th>
               </tr>
             </thead>
@@ -367,7 +367,6 @@ export default function Beranda() {
                   </td>
                   <td className="px-4 py-3 max-w-[280px]">
                     <div className="truncate text-slate-700 dark:text-slate-300" title={r.lokasi}>{r.lokasi || '-'}</div>
-                    <div className="text-[11px] text-slate-500 truncate mt-0.5">{r.pelapor || '-'}</div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5 flex-wrap">
